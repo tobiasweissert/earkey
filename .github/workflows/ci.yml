@@ -26,5 +26,5 @@ jobs:
           ./scripts/build-app.sh
       - name: Verify sandbox entitlement
         run: |
-          codesign -d --entitlements :- build/EarKey.app 2>&1 | plutil -extract com.apple.security.app-sandbox raw -
-          codesign -d --entitlements :- build/EarKey.app 2>&1 | plutil -extract com.apple.security.device.usb raw -
+          codesign -d --entitlements :- build/EarKey.app | plutil -extract com.apple.security.app-sandbox raw -
+          codesign -d --entitlements :- build/EarKey.app | plutil -extract com.apple.security.device.usb raw -
