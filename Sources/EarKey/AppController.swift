@@ -17,7 +17,7 @@ final class AppController: ObservableObject {
     private let poster = ShortcutPoster()
     private let defaults = UserDefaults.standard
     private var terminationObserver: NSObjectProtocol?
-    private static let logger = Logger(subsystem: "com.tobias.earkey", category: "app")
+    private static let logger = Logger(subsystem: "ch.tobiasweissert.earkey", category: "app")
     private static let timestampFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

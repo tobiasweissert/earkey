@@ -18,7 +18,7 @@ struct EarKeyApp: App {
 final class EarKeyAppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
     private var windowCloseObserver: NSObjectProtocol?
-    private let logger = Logger(subsystem: "com.tobias.earkey", category: "lifecycle")
+    private let logger = Logger(subsystem: "ch.tobiasweissert.earkey", category: "lifecycle")
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
