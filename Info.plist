@@ -13,7 +13,7 @@
     <key>CFBundleIconName</key>
     <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
-    <string>com.tobias.earkey</string>
+    <string>ch.tobiasweissert.earkey</string>
 	<key>CFBundleName</key>
 	<string>EarKey</string>
 	<key>CFBundleInfoDictionaryVersion</key>

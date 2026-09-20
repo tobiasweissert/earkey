@@ -24,8 +24,8 @@ open build/EarKey.app
 The stable local certificate prevents Accessibility approval from becoming
 invalid after every development build. It is only for local use.
 
-For a distributable release, provide an Apple-issued identity and monotonically
-increasing build number:
+For a direct-distribution release, provide an Apple-issued Developer ID identity
+and a monotonically increasing build number:
 
 ```bash
 EARKEY_SIGN_IDENTITY="Developer ID Application: Example (TEAMID)" \
@@ -36,6 +36,29 @@ EARKEY_BUILD_NUMBER=1 \
 ```
 
 A public distribution must also be notarized and stapled after signing.
+
+## Mac App Store release
+
+EarKey uses the Mac App Store bundle identifier `ch.tobiasweissert.earkey` and
+is sandboxed with USB device access. Before the first App Store upload, create
+that App ID in Apple Developer, enable App Sandbox and USB hardware access, and
+create a Mac App Store provisioning profile for it.
+
+Build a signed installer package with the profile and the two Apple-issued
+distribution identities:
+
+```bash
+EARKEY_APP_SIGN_IDENTITY="Apple Distribution: Tobias Weissert (TEAMID)" \
+EARKEY_INSTALLER_SIGN_IDENTITY="3rd Party Mac Developer Installer: Tobias Weissert (TEAMID)" \
+EARKEY_PROVISIONING_PROFILE="/path/to/EarKey_Mac_App_Store.provisionprofile" \
+EARKEY_VERSION=1.0.0 \
+EARKEY_BUILD_NUMBER=1 \
+./scripts/build-app-store-package.sh
+```
+
+Upload the resulting package with Transporter or Xcode. Do not notarize an App
+Store package. Submission copy, review notes, and the release checklist are in
+[`AppStore/`](AppStore/README.md).
 
 ## Setup
 

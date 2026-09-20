@@ -6,18 +6,64 @@ struct SettingsView: View {
     @ObservedObject var controller: AppController
 
     var body: some View {
-        Group {
-            if controller.canPost {
-                EarPodsMappingsView(controller: controller)
-            } else {
-                OnboardingView(controller: controller)
+        TabView {
+            Group {
+                if controller.canPost {
+                    EarPodsMappingsView(controller: controller)
+                } else {
+                    OnboardingView(controller: controller)
+                }
             }
+            .tabItem { Label("Controls", systemImage: "slider.horizontal.3") }
+
+            PrivacyView()
+                .tabItem { Label("Privacy", systemImage: "lock.shield") }
         }
-        .frame(width: 560, height: 375)
+        .frame(width: 560, height: 405)
         .onAppear {
             NSApp.activate(ignoringOtherApps: true)
             controller.refreshPermissions()
             controller.restartCapture()
+        }
+    }
+}
+
+private struct PrivacyView: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Label("Private by design", systemImage: "lock.shield.fill")
+                .font(.title2.bold())
+                .foregroundStyle(.tint)
+            Text("EarKey works entirely on your Mac.")
+                .font(.headline)
+            VStack(alignment: .leading, spacing: 12) {
+                privacyRow(
+                    "No network connection",
+                    "EarKey has no account, analytics, advertising, or remote service."
+                )
+                privacyRow(
+                    "No keyboard monitoring",
+                    "EarKey reads only supported wired headset controls. It does not inspect normal keyboard input."
+                )
+                privacyRow(
+                    "Mappings stay on your Mac",
+                    "Your selected shortcuts are stored locally in EarKey's app container."
+                )
+                privacyRow(
+                    "Accessibility is opt-in",
+                    "This permission lets EarKey send the shortcuts you choose."
+                )
+            }
+            Spacer()
+        }
+        .padding(28)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private func privacyRow(_ title: String, _ detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.headline)
+            Text(detail).font(.callout).foregroundStyle(.secondary)
         }
     }
 }

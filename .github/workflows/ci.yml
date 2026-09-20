@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test macOS build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+      - name: Test
+        run: swift test -Xswiftc -warnings-as-errors
+      - name: Build unsigned App Store candidate
+        run: |
+          EARKEY_SIGN_IDENTITY=- \
+          EARKEY_VERSION=1.0.0 \
+          EARKEY_BUILD_NUMBER=${{ github.run_number }} \
+          ./scripts/build-app.sh
+      - name: Verify sandbox entitlement
+        run: |
+          plutil -lint EarKey.entitlements
+          grep -q '<key>com.apple.security.app-sandbox</key>' EarKey.entitlements
+          grep -q '<key>com.apple.security.device.usb</key>' EarKey.entitlements
+          codesign --verify --deep --strict --verbose=2 build/EarKey.app
