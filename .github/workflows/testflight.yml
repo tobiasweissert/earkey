@@ -1,0 +1,71 @@
+name: Deploy EarKey to TestFlight
+
+"on":
+  workflow_dispatch: {}
+
+concurrency:
+  group: earkey-testflight
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and upload EarKey
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Import signing identities
+        env:
+          APP_CERT: ${{ secrets.EARKEY_MAC_APP_DISTRIBUTION_P12_BASE64 }}
+          APP_PASSWORD: ${{ secrets.EARKEY_MAC_APP_DISTRIBUTION_P12_PASSWORD }}
+          INSTALLER_CERT: ${{ secrets.EARKEY_MAC_INSTALLER_DISTRIBUTION_P12_BASE64 }}
+          INSTALLER_PASSWORD: ${{ secrets.EARKEY_MAC_INSTALLER_DISTRIBUTION_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          keychain="$RUNNER_TEMP/earkey-signing.keychain-db"
+          security create-keychain -p "" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "" "$keychain"
+          for kind in app installer; do
+            secret_var="${kind^^}_CERT"
+            password_var="${kind^^}_PASSWORD"
+            printf '%s' "${!secret_var}" | base64 --decode > "$RUNNER_TEMP/${kind}.p12"
+            security import "$RUNNER_TEMP/${kind}.p12" -P "${!password_var}" -A -f pkcs12 -k "$keychain"
+          done
+          security list-keychain -d user -s "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "" "$keychain"
+
+      - name: Install provisioning profile
+        env:
+          PROFILE: ${{ secrets.EARKEY_MAC_APP_STORE_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$PROFILE" | base64 --decode > "$RUNNER_TEMP/EarKey.provisionprofile"
+
+      - name: Build signed Mac App Store package
+        env:
+          EARKEY_APP_SIGN_IDENTITY: "Mac App Distribution: Tobias Weissert"
+          EARKEY_INSTALLER_SIGN_IDENTITY: "Mac Installer Distribution: Tobias Weissert"
+          EARKEY_PROVISIONING_PROFILE: ${{ runner.temp }}/EarKey.provisionprofile
+          EARKEY_VERSION: 1.0.0
+          EARKEY_BUILD_NUMBER: ${{ github.run_number }}
+        run: bash ./scripts/build-app-store-package.sh
+
+      - name: Upload to TestFlight
+        env:
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+          EARKEY_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          key_dir="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$key_dir"
+          printf '%s' "$APP_STORE_CONNECT_KEY_P8" | base64 --decode > "$key_dir/AuthKey_${APP_STORE_CONNECT_KEY_ID}.p8"
+          xcrun altool --upload-app --type macos --file "build/EarKey-1.0.0-${EARKEY_BUILD_NUMBER}.pkg" --apiKey "$APP_STORE_CONNECT_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_ISSUER_ID"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EarKey-Mac-App-Store-package
+          path: build/*.pkg
