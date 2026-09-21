@@ -27,12 +27,12 @@ jobs:
           security create-keychain -p "" "$keychain"
           security set-keychain-settings -lut 21600 "$keychain"
           security unlock-keychain -p "" "$keychain"
-          for kind in app installer; do
-            secret_var="${kind^^}_CERT"
-            password_var="${kind^^}_PASSWORD"
-            printf '%s' "${!secret_var}" | base64 --decode > "$RUNNER_TEMP/${kind}.p12"
-            security import "$RUNNER_TEMP/${kind}.p12" -P "${!password_var}" -A -f pkcs12 -k "$keychain"
-          done
+          app_p12="$RUNNER_TEMP/app-distribution.p12"
+          installer_p12="$RUNNER_TEMP/installer-distribution.p12"
+          printf '%s' "$APP_CERT" | base64 --decode > "$app_p12"
+          printf '%s' "$INSTALLER_CERT" | base64 --decode > "$installer_p12"
+          security import "$app_p12" -P "$APP_PASSWORD" -A -f pkcs12 -k "$keychain"
+          security import "$installer_p12" -P "$INSTALLER_PASSWORD" -A -f pkcs12 -k "$keychain"
           security list-keychain -d user -s "$keychain"
           security set-key-partition-list -S apple-tool:,apple: -s -k "" "$keychain"
 
