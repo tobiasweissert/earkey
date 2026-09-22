@@ -153,7 +153,6 @@ private enum RemoteStatusIcon {
             marks.line(to: NSPoint(x: 10.6, y: 5.8))
             marks.stroke()
 
-            NSBezierPath(ovalIn: NSRect(x: 8, y: 8, width: 2, height: 2)).fill()
             return true
         }
         image.isTemplate = true
