@@ -737,7 +737,8 @@ private struct EarPodsIllustration: View {
             VStack(spacing: 0) {
                 Capsule()
                     .fill(.white)
-                    .frame(width: 6, height: 62)
+                    .frame(width: 6, height: 55)
+                RemoteCableProtector()
                 RoundedRectangle(cornerRadius: 16)
                     .fill(.white)
                     .frame(width: 50, height: 196)
@@ -746,9 +747,13 @@ private struct EarPodsIllustration: View {
                             Text("+")
                                 .frame(maxHeight: .infinity)
                             Divider().opacity(0.35)
-                            Circle()
-                                .fill(.gray.opacity(0.65))
-                                .frame(width: 9, height: 9)
+                            RoundedRectangle(cornerRadius: 7)
+                                .fill(.gray.opacity(0.12))
+                                .frame(width: 50, height: 48)
+                                .overlay {
+                                    RoundedRectangle(cornerRadius: 7)
+                                        .stroke(.gray.opacity(0.08), lineWidth: 1)
+                                }
                                 .frame(maxHeight: .infinity)
                             Divider().opacity(0.35)
                             Text("−")
@@ -763,9 +768,10 @@ private struct EarPodsIllustration: View {
                             .stroke(.gray.opacity(0.22), lineWidth: 1)
                     }
                     .shadow(color: .black.opacity(0.16), radius: 7, y: 4)
+                RemoteCableProtector()
                 Capsule()
                     .fill(.white)
-                    .frame(width: 6, height: 72)
+                    .frame(width: 6, height: 65)
             }
             VStack {
                 Spacer()
@@ -781,5 +787,18 @@ private struct EarPodsIllustration: View {
                     .padding(.bottom, 14)
             }
         }
+    }
+}
+
+private struct RemoteCableProtector: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 3)
+            .fill(.white)
+            .frame(width: 14, height: 7)
+            .overlay {
+                RoundedRectangle(cornerRadius: 3)
+                    .stroke(.gray.opacity(0.16), lineWidth: 0.75)
+            }
+            .shadow(color: .black.opacity(0.08), radius: 1, y: 1)
     }
 }
