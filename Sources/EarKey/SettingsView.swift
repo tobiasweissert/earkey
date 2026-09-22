@@ -3,37 +3,59 @@ import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
+private enum SettingsTab: Hashable {
+    case controls
+    case advanced
+}
+
 struct SettingsView: View {
     @ObservedObject var controller: AppController
+    @State private var selectedTab: SettingsTab = .controls
     @State private var showingPrivacyInfo = false
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        VStack(spacing: 0) {
             if controller.canPost {
-                TabView {
-                    EarPodsMappingsView(controller: controller)
-                        .tabItem { Label("Controls", systemImage: "slider.horizontal.3") }
+                HStack(spacing: 12) {
+                    Picker("Settings section", selection: $selectedTab) {
+                        Text("Controls").tag(SettingsTab.controls)
+                        Text("Advanced").tag(SettingsTab.advanced)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 250)
 
-                    AdvancedMappingsView(controller: controller)
-                        .tabItem { Label("Advanced", systemImage: "square.stack.3d.up") }
+                    Spacer()
+
+                    Button {
+                        showingPrivacyInfo.toggle()
+                    } label: {
+                        Image(systemName: "info.circle")
+                            .font(.system(size: 16))
+                    }
+                    .buttonStyle(.plain)
+                    .help("Privacy information")
+                    .accessibilityLabel("Privacy information")
+                    .popover(isPresented: $showingPrivacyInfo, arrowEdge: .top) {
+                        PrivacyInfoView()
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.top, 14)
+                .padding(.bottom, 12)
+
+                Divider()
+
+                Group {
+                    switch selectedTab {
+                    case .controls:
+                        EarPodsMappingsView(controller: controller)
+                    case .advanced:
+                        AdvancedMappingsView(controller: controller)
+                    }
                 }
             } else {
                 OnboardingView(controller: controller)
-            }
-
-            Button {
-                showingPrivacyInfo.toggle()
-            } label: {
-                Image(systemName: "info.circle")
-                    .font(.system(size: 15))
-            }
-            .buttonStyle(.plain)
-            .help("Privacy information")
-            .accessibilityLabel("Privacy information")
-            .padding(.top, 11)
-            .padding(.trailing, 14)
-            .popover(isPresented: $showingPrivacyInfo, arrowEdge: .top) {
-                PrivacyInfoView()
             }
         }
         .frame(width: 560, height: 405)
@@ -328,15 +350,28 @@ private struct AdvancedMappingsView: View {
         panel.prompt = "Add"
         panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
         panel.allowedContentTypes = [.application]
+        panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
 
-        guard panel.runModal() == .OK, let applicationURL = panel.url else { return }
-        guard let profileID = controller.addApplicationProfile(for: applicationURL) else {
-            addApplicationError = "EarKey could not read the selected application's identifier."
-            return
+        let completeSelection: (NSApplication.ModalResponse) -> Void = { response in
+            guard response == .OK, let applicationURL = panel.url else { return }
+            guard let profileID = controller.addApplicationProfile(for: applicationURL) else {
+                addApplicationError = "EarKey could not read the selected application's identifier."
+                return
+            }
+            selectedProfileID = profileID
         }
-        selectedProfileID = profileID
+
+        // Present the picker as a sheet. Unlike a standalone modal panel, this
+        // reliably appears above the Settings window after a SwiftUI button tap.
+        DispatchQueue.main.async {
+            if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+                panel.beginSheetModal(for: window, completionHandler: completeSelection)
+            } else {
+                completeSelection(panel.runModal())
+            }
+        }
     }
 
     private func removeSelectedApplication() {
