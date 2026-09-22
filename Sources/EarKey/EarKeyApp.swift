@@ -3,22 +3,20 @@ import os
 import SwiftUI
 
 @main
-struct EarKeyApp: App {
-    @NSApplicationDelegateAdaptor(EarKeyAppDelegate.self) private var appDelegate
-    @StateObject private var controller = AppController()
+@MainActor
+final class EarKeyAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    let controller = AppController()
 
-    var body: some Scene {
-        Settings {
-            SettingsView(controller: controller)
-        }
-        .windowResizability(.contentSize)
-    }
-}
-
-final class EarKeyAppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem?
-    private var windowCloseObserver: NSObjectProtocol?
+    private var settingsWindowController: NSWindowController?
     private let logger = Logger(subsystem: "ch.tobiasweissert.earkey", category: "lifecycle")
+
+    static func main() {
+        let application = NSApplication.shared
+        let delegate = EarKeyAppDelegate()
+        application.delegate = delegate
+        application.run()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -32,9 +30,9 @@ final class EarKeyAppDelegate: NSObject, NSApplicationDelegate {
         }
         statusItem = item
 
-        // A Settings scene is shown when the user launches EarKey directly.
-        // Make that window a real foreground window so all Command shortcuts
-        // reach the recorder. Closing it returns EarKey to menu-bar-only mode.
+        // Show the settings window when the user launches EarKey directly.
+        // It becomes a regular foreground window so Command shortcuts reach the
+        // recorder. Closing it returns EarKey to menu-bar-only mode.
         DispatchQueue.main.async { [weak self] in
             self?.openEarKey()
         }
@@ -42,6 +40,14 @@ final class EarKeyAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
+    }
+
+    func applicationShouldHandleReopen(
+        _ sender: NSApplication,
+        hasVisibleWindows flag: Bool
+    ) -> Bool {
+        if !flag { openEarKey() }
+        return true
     }
 
     @objc private func statusItemClicked(_ button: NSStatusBarButton) {
@@ -77,35 +83,39 @@ final class EarKeyAppDelegate: NSObject, NSApplicationDelegate {
         // active application. Return to menu-bar-only mode when the window closes.
         let changedPolicy = NSApp.setActivationPolicy(.regular)
         logger.debug("Changed to regular activation policy: \(changedPolicy, privacy: .public)")
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
-            NSApp.unhide(nil)
-            NSApp.activate()
-            NSRunningApplication.current.activate(options: [.activateAllWindows])
-            if let window = NSApp.windows.first(where: {
-                $0.canBecomeKey
-            }) {
-                window.makeKeyAndOrderFront(nil)
-                window.orderFrontRegardless()
-                window.isRestorable = false
-                self.observeClose(of: window)
-            }
+        let windowController = makeSettingsWindowControllerIfNeeded()
+        windowController.showWindow(nil)
+        NSApp.unhide(nil)
+        NSApp.activate()
+        NSRunningApplication.current.activate(options: [.activateAllWindows])
+
+        if let window = windowController.window {
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
         }
     }
 
-    private func observeClose(of window: NSWindow) {
-        if let windowCloseObserver {
-            NotificationCenter.default.removeObserver(windowCloseObserver)
-        }
-        windowCloseObserver = NotificationCenter.default.addObserver(
-            forName: NSWindow.willCloseNotification,
-            object: window,
-            queue: .main
-        ) { [weak self] _ in
-            NSApp.setActivationPolicy(.accessory)
-            self?.windowCloseObserver = nil
-        }
+    private func makeSettingsWindowControllerIfNeeded() -> NSWindowController {
+        if let settingsWindowController { return settingsWindowController }
+
+        let contentView = SettingsView(controller: controller)
+        let window = NSWindow(contentViewController: NSHostingController(rootView: contentView))
+        window.title = "EarKey"
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.setContentSize(NSSize(width: 560, height: 375))
+        window.center()
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.delegate = self
+
+        let windowController = NSWindowController(window: window)
+        settingsWindowController = windowController
+        return windowController
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
     }
 }
 
