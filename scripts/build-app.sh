@@ -42,8 +42,7 @@ cat > "$asset_catalog/AppIcon.appiconset/Contents.json" <<'EOF'
 {"filename":"icon_512x512.png","idiom":"mac","scale":"1x","size":"512x512"},
 {"filename":"icon_512x512@2x.png","idiom":"mac","scale":"2x","size":"512x512"}],"info":{"author":"xcode","version":1}}
 EOF
-xcrun actool --compile "$APP/Contents/Resources" --platform macosx \\
-    --minimum-deployment-target 14.0 --app-icon AppIcon "$asset_catalog"
+xcrun actool --compile "$APP/Contents/Resources" --platform macosx --minimum-deployment-target 14.0 --app-icon AppIcon "$asset_catalog"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$APP/Contents/Info.plist"
 
