@@ -8,7 +8,15 @@ APP="build/EarKey.app"
 VERSION="${EARKEY_VERSION:-1.0.0}"
 BUILD_NUMBER="${EARKEY_BUILD_NUMBER:-1}"
 SIGN_IDENTITY="${EARKEY_SIGN_IDENTITY:-EarKey Self-Signed}"
-ENTITLEMENTS="EarKey.entitlements"
+ENTITLEMENTS="EarKey.local.entitlements"
+
+if [[ -n "${EARKEY_BUNDLE_IDENTIFIER:-}" ]]; then
+    BUNDLE_IDENTIFIER="$EARKEY_BUNDLE_IDENTIFIER"
+elif [[ "$SIGN_IDENTITY" == "EarKey Self-Signed" ]]; then
+    BUNDLE_IDENTIFIER="ch.tobiasweissert.earkey.local"
+else
+    BUNDLE_IDENTIFIER="ch.tobiasweissert.earkey"
+fi
 
 if [[ "$APP" != "build/EarKey.app" ]]; then
     echo "Refusing unexpected app output path: $APP" >&2
@@ -47,6 +55,10 @@ xcrun actool --compile "$APP/Contents/Resources" --platform macosx --minimum-dep
 test -f "$APP/Contents/Resources/Assets.car"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$APP/Contents/Info.plist"
+plutil -replace CFBundleIdentifier -string "$BUNDLE_IDENTIFIER" "$APP/Contents/Info.plist"
+if [[ "$BUNDLE_IDENTIFIER" == "ch.tobiasweissert.earkey.local" ]]; then
+    plutil -replace CFBundleDisplayName -string "EarKey Local" "$APP/Contents/Info.plist"
+fi
 
 if [[ ! -f "$ENTITLEMENTS" ]]; then
     echo "Missing required entitlements file: $ENTITLEMENTS" >&2
@@ -62,7 +74,7 @@ if security find-certificate -c "$SIGN_IDENTITY" >/dev/null 2>&1; then
     fi
     codesign --force --deep --strict --options runtime "$timestamp" \
         --entitlements "$ENTITLEMENTS" \
-        --sign "$SIGN_IDENTITY" --identifier ch.tobiasweissert.earkey "$APP"
+        --sign "$SIGN_IDENTITY" --identifier "$BUNDLE_IDENTIFIER" "$APP"
 else
     if [[ "${EARKEY_REQUIRE_SIGNING:-0}" == "1" ]]; then
         echo "Required signing identity '$SIGN_IDENTITY' was not found." >&2
@@ -72,7 +84,7 @@ else
     echo "Run scripts/create-signing-cert.sh once to preserve privacy grants across rebuilds."
     codesign --force --deep --strict --options runtime --timestamp=none \
         --entitlements "$ENTITLEMENTS" \
-        --sign - --identifier ch.tobiasweissert.earkey "$APP"
+        --sign - --identifier "$BUNDLE_IDENTIFIER" "$APP"
 fi
 
 codesign --verify --deep --strict --verbose=2 "$APP"

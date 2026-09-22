@@ -61,6 +61,108 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(decoded, [original])
     }
 
+    func testApplicationProfileRoundTrip() throws {
+        let profile = ApplicationMappingProfile(
+            bundleIdentifier: "com.google.Chrome",
+            applicationName: "Google Chrome",
+            mappings: [rule(mode: .oneShot)]
+        )
+
+        let data = try JSONEncoder().encode([profile])
+        let decoded = try JSONDecoder().decode([ApplicationMappingProfile].self, from: data)
+
+        XCTAssertEqual(decoded, [profile])
+    }
+
+    func testApplicationMappingsOverrideOnlyConfiguredControls() {
+        let volumeUp = HIDControl(usagePage: 0x0C, usage: 0xEA)
+        let defaultCenter = rule(mode: .holdThrough)
+        let defaultVolume = MappingRule(
+            control: volumeUp,
+            shortcut: StarterMapping.appleDictation.shortcut,
+            mode: .oneShot
+        )
+        let chromeCenter = MappingRule(
+            control: control,
+            shortcut: StarterMapping.googleMeetMute.shortcut,
+            mode: .oneShot
+        )
+        let profile = ApplicationMappingProfile(
+            bundleIdentifier: "com.google.Chrome",
+            applicationName: "Google Chrome",
+            mappings: [chromeCenter]
+        )
+
+        let resolved = ApplicationMappingResolver.effectiveMappings(
+            defaults: [defaultCenter, defaultVolume],
+            profiles: [profile],
+            frontmostBundleIdentifier: "com.google.Chrome",
+            isEnabled: true
+        )
+
+        XCTAssertEqual(resolved.first(where: { $0.control == control }), chromeCenter)
+        XCTAssertEqual(resolved.first(where: { $0.control == volumeUp }), defaultVolume)
+        XCTAssertFalse(resolved.contains(defaultCenter))
+    }
+
+    func testApplicationMappingsUseDefaultsWhenDisabledOrAppDoesNotMatch() {
+        let defaultRule = rule(mode: .holdThrough)
+        let teamsRule = MappingRule(
+            control: control,
+            shortcut: StarterMapping.teamsMute.shortcut,
+            mode: .oneShot
+        )
+        let profile = ApplicationMappingProfile(
+            bundleIdentifier: "com.microsoft.teams2",
+            applicationName: "Microsoft Teams",
+            mappings: [teamsRule]
+        )
+
+        XCTAssertEqual(
+            ApplicationMappingResolver.effectiveMappings(
+                defaults: [defaultRule],
+                profiles: [profile],
+                frontmostBundleIdentifier: "com.google.Chrome",
+                isEnabled: true
+            ),
+            [defaultRule]
+        )
+        XCTAssertEqual(
+            ApplicationMappingResolver.effectiveMappings(
+                defaults: [defaultRule],
+                profiles: [profile],
+                frontmostBundleIdentifier: "com.microsoft.teams2",
+                isEnabled: false
+            ),
+            [defaultRule]
+        )
+    }
+
+    func testDisabledApplicationRuleDoesNotReplaceDefault() {
+        let defaultRule = rule(mode: .holdThrough)
+        var disabledRule = MappingRule(
+            control: control,
+            shortcut: StarterMapping.googleMeetMute.shortcut,
+            mode: .oneShot
+        )
+        disabledRule.isEnabled = false
+        let profile = ApplicationMappingProfile(
+            bundleIdentifier: "com.google.Chrome",
+            applicationName: "Google Chrome",
+            mappings: [disabledRule]
+        )
+
+        XCTAssertEqual(
+            ApplicationMappingResolver.effectiveMappings(
+                defaults: [defaultRule],
+                profiles: [profile],
+                frontmostBundleIdentifier: "com.google.Chrome",
+                isEnabled: true
+            ),
+            [defaultRule]
+        )
+    }
+
     func testSupportedHeadsetClassificationIsNarrow() {
         XCTAssertEqual(HeadsetKind.classify(device), .usbEarPods)
         XCTAssertEqual(HeadsetKind.classify(analogDevice), .analogJack)

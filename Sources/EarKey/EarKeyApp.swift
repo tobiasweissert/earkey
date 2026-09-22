@@ -7,6 +7,7 @@ import SwiftUI
 final class EarKeyAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let controller = AppController()
 
+    private static var retainedDelegate: EarKeyAppDelegate?
     private var statusItem: NSStatusItem?
     private var settingsWindowController: NSWindowController?
     private let logger = Logger(subsystem: "ch.tobiasweissert.earkey", category: "lifecycle")
@@ -14,6 +15,7 @@ final class EarKeyAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     static func main() {
         let application = NSApplication.shared
         let delegate = EarKeyAppDelegate()
+        retainedDelegate = delegate
         application.delegate = delegate
         application.run()
     }
@@ -33,9 +35,7 @@ final class EarKeyAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         // Show the settings window when the user launches EarKey directly.
         // It becomes a regular foreground window so Command shortcuts reach the
         // recorder. Closing it returns EarKey to menu-bar-only mode.
-        DispatchQueue.main.async { [weak self] in
-            self?.openEarKey()
-        }
+        openEarKey()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -78,6 +78,7 @@ final class EarKeyAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     @objc private func openEarKey() {
+        logger.info("Opening EarKey settings")
         // Temporarily become a regular foreground app so Command-based
         // shortcuts are delivered to the recorder instead of the previously
         // active application. Return to menu-bar-only mode when the window closes.
@@ -85,6 +86,7 @@ final class EarKeyAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         logger.debug("Changed to regular activation policy: \(changedPolicy, privacy: .public)")
 
         let windowController = makeSettingsWindowControllerIfNeeded()
+        logger.info("EarKey settings window is ready")
         windowController.showWindow(nil)
         NSApp.unhide(nil)
         NSApp.activate()
@@ -145,12 +147,12 @@ private enum RemoteStatusIcon {
             let marks = NSBezierPath()
             marks.lineWidth = 1
             marks.lineCapStyle = .round
-            marks.move(to: NSPoint(x: 7.4, y: 12.2))
-            marks.line(to: NSPoint(x: 10.6, y: 12.2))
-            marks.move(to: NSPoint(x: 9, y: 10.6))
-            marks.line(to: NSPoint(x: 9, y: 13.8))
-            marks.move(to: NSPoint(x: 7.4, y: 5.8))
-            marks.line(to: NSPoint(x: 10.6, y: 5.8))
+            marks.move(to: NSPoint(x: 7.4, y: 11.2))
+            marks.line(to: NSPoint(x: 10.6, y: 11.2))
+            marks.move(to: NSPoint(x: 9, y: 9.7))
+            marks.line(to: NSPoint(x: 9, y: 12.7))
+            marks.move(to: NSPoint(x: 7.4, y: 6.8))
+            marks.line(to: NSPoint(x: 10.6, y: 6.8))
             marks.stroke()
 
             return true

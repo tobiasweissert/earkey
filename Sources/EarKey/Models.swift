@@ -247,6 +247,36 @@ struct MappingRule: Codable, Hashable, Identifiable {
     var isEnabled = true
 }
 
+struct ApplicationMappingProfile: Codable, Hashable, Identifiable {
+    var id = UUID()
+    var bundleIdentifier: String
+    var applicationName: String
+    var mappings: [MappingRule] = []
+}
+
+enum ApplicationMappingResolver {
+    static func effectiveMappings(
+        defaults: [MappingRule],
+        profiles: [ApplicationMappingProfile],
+        frontmostBundleIdentifier: String?,
+        isEnabled: Bool
+    ) -> [MappingRule] {
+        let enabledDefaults = defaults.filter(\.isEnabled)
+        guard isEnabled,
+              let frontmostBundleIdentifier,
+              let profile = profiles.first(where: {
+                  $0.bundleIdentifier.caseInsensitiveCompare(frontmostBundleIdentifier) == .orderedSame
+              })
+        else {
+            return enabledDefaults
+        }
+
+        let overrides = profile.mappings.filter(\.isEnabled)
+        let overriddenControls = Set(overrides.map(\.control))
+        return overrides + enabledDefaults.filter { !overriddenControls.contains($0.control) }
+    }
+}
+
 struct LearnedInput: Hashable {
     var device: HIDDeviceDescriptor
     var control: HIDControl

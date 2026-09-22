@@ -75,6 +75,11 @@ Apple Dictation, Teams, Google Meet, Cursor / VS Code voice prompts, and a
 Keynote presentation clicker. Choose **Custom…** to record any keyboard
 shortcut. Unmapped controls are re-emitted as normal media controls.
 
+For application-specific shortcuts, open **Advanced**, enable frontmost-app
+routing, and add an application. A per-application action overrides the normal
+control only while that application is frontmost; actions left on **Use
+Default** continue using the mapping from **Controls**.
+
 ## Verification
 
 ```bash

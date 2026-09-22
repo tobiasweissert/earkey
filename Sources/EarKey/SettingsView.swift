@@ -1,23 +1,40 @@
 import AppKit
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct SettingsView: View {
     @ObservedObject var controller: AppController
+    @State private var showingPrivacyInfo = false
 
     var body: some View {
-        TabView {
-            Group {
-                if controller.canPost {
+        ZStack(alignment: .topTrailing) {
+            if controller.canPost {
+                TabView {
                     EarPodsMappingsView(controller: controller)
-                } else {
-                    OnboardingView(controller: controller)
-                }
-            }
-            .tabItem { Label("Controls", systemImage: "slider.horizontal.3") }
+                        .tabItem { Label("Controls", systemImage: "slider.horizontal.3") }
 
-            PrivacyView()
-                .tabItem { Label("Privacy", systemImage: "lock.shield") }
+                    AdvancedMappingsView(controller: controller)
+                        .tabItem { Label("Advanced", systemImage: "square.stack.3d.up") }
+                }
+            } else {
+                OnboardingView(controller: controller)
+            }
+
+            Button {
+                showingPrivacyInfo.toggle()
+            } label: {
+                Image(systemName: "info.circle")
+                    .font(.system(size: 15))
+            }
+            .buttonStyle(.plain)
+            .help("Privacy information")
+            .accessibilityLabel("Privacy information")
+            .padding(.top, 11)
+            .padding(.trailing, 14)
+            .popover(isPresented: $showingPrivacyInfo, arrowEdge: .top) {
+                PrivacyInfoView()
+            }
         }
         .frame(width: 560, height: 405)
         .onAppear {
@@ -25,45 +42,37 @@ struct SettingsView: View {
             controller.refreshPermissions()
             controller.restartCapture()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            controller.pollPermissions()
+        }
     }
 }
 
-private struct PrivacyView: View {
+private struct PrivacyInfoView: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 12) {
             Label("Private by design", systemImage: "lock.shield.fill")
-                .font(.title2.bold())
-                .foregroundStyle(.tint)
-            Text("EarKey works entirely on your Mac.")
                 .font(.headline)
-            VStack(alignment: .leading, spacing: 12) {
-                privacyRow(
-                    "No network connection",
-                    "EarKey has no account, analytics, advertising, or remote service."
-                )
-                privacyRow(
-                    "No keyboard monitoring",
-                    "EarKey reads only supported wired headset controls. It does not inspect normal keyboard input."
-                )
-                privacyRow(
-                    "Mappings stay on your Mac",
-                    "Your selected shortcuts are stored locally in EarKey's app container."
-                )
-                privacyRow(
-                    "Accessibility is opt-in",
-                    "This permission lets EarKey send the shortcuts you choose."
-                )
-            }
-            Spacer()
+                .foregroundStyle(.tint)
+            privacyRow("On-device", "No account, analytics, advertising, or remote service.")
+            privacyRow("Headset controls only", "EarKey does not inspect normal keyboard input.")
+            privacyRow("Local settings", "Shortcuts stay in EarKey's app container.")
+            privacyRow("Accessibility", "Used only to send the shortcuts you choose.")
         }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(18)
+        .frame(width: 330, alignment: .leading)
     }
 
     private func privacyRow(_ title: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.headline)
-            Text(detail).font(.callout).foregroundStyle(.secondary)
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+                .font(.caption)
+                .padding(.top, 2)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.callout.weight(.semibold))
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }
@@ -75,7 +84,7 @@ private struct OnboardingView: View {
     var body: some View {
         VStack(spacing: 22) {
             ZStack {
-                Circle().fill(.blue.gradient).frame(width: 92, height: 92)
+                Circle().fill(.green.gradient).frame(width: 92, height: 92)
                 RemoteBadgeIcon()
             }
             VStack(spacing: 8) {
@@ -94,8 +103,9 @@ private struct OnboardingView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
-                Button("Open Accessibility Settings") { controller.requestPermissions() }
+                Button("Allow Accessibility Access") { controller.requestPermissions() }
                     .buttonStyle(.borderedProminent)
+                    .tint(.green)
                     .controlSize(.large)
             }
         }
@@ -162,6 +172,372 @@ private struct EarPodsMappingsView: View {
         }
     }
 
+}
+
+private struct AdvancedMappingsView: View {
+    @ObservedObject var controller: AppController
+    @State private var selectedProfileID: UUID?
+    @State private var addApplicationError: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Toggle("Use shortcuts for the frontmost application", isOn: enabledBinding)
+                .font(.headline)
+            Text("Application shortcuts override Controls while that app is active. Buttons left on Use Default keep their normal action.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+
+            Divider()
+
+            HStack(alignment: .top, spacing: 16) {
+                applicationList
+                Divider()
+                profileEditor
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.top, 20)
+        .padding(.bottom, 16)
+        .onAppear { selectFirstProfileIfNeeded() }
+        .onReceive(controller.$applicationProfiles) { _ in selectFirstProfileIfNeeded() }
+        .alert("Could not add application", isPresented: addApplicationErrorBinding) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(addApplicationError ?? "The selected item is not a macOS application.")
+        }
+    }
+
+    private var enabledBinding: Binding<Bool> {
+        Binding(
+            get: { controller.applicationMappingsEnabled },
+            set: { controller.setApplicationMappingsEnabled($0) }
+        )
+    }
+
+    private var applicationList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Applications")
+                .font(.subheadline.weight(.semibold))
+
+            ScrollView {
+                LazyVStack(spacing: 4) {
+                    ForEach(controller.applicationProfiles) { profile in
+                        Button {
+                            selectedProfileID = profile.id
+                        } label: {
+                            HStack(spacing: 8) {
+                                ApplicationIcon(bundleIdentifier: profile.bundleIdentifier)
+                                    .frame(width: 22, height: 22)
+                                Text(profile.applicationName)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                            .background(
+                                selectedProfileID == profile.id
+                                    ? Color.accentColor.opacity(0.2)
+                                    : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 6)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxHeight: .infinity)
+
+            HStack(spacing: 6) {
+                Button(action: addApplication) {
+                    Image(systemName: "plus")
+                }
+                .help("Add application")
+                Button(action: removeSelectedApplication) {
+                    Image(systemName: "minus")
+                }
+                .disabled(selectedProfileID == nil)
+                .help("Remove application")
+                Spacer()
+            }
+            .buttonStyle(.borderless)
+        }
+        .frame(width: 155, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var profileEditor: some View {
+        if let profileID = selectedProfileID,
+           let profile = controller.applicationProfile(id: profileID) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    ApplicationIcon(bundleIdentifier: profile.bundleIdentifier)
+                        .frame(width: 30, height: 30)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(profile.applicationName).font(.headline)
+                        Text("When this application is frontmost")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                ForEach(AppController.remoteControls, id: \.self) { control in
+                    ApplicationMappingControlRow(
+                        controller: controller,
+                        profileID: profileID,
+                        control: control
+                    )
+                }
+            }
+        } else {
+            VStack(spacing: 10) {
+                Image(systemName: "app.badge")
+                    .font(.system(size: 30))
+                    .foregroundStyle(.secondary)
+                Text("Add an application")
+                    .font(.headline)
+                Text("Choose Chrome, Teams, or another app, then assign its remote shortcuts.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                Button("Add Application…", action: addApplication)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var addApplicationErrorBinding: Binding<Bool> {
+        Binding(
+            get: { addApplicationError != nil },
+            set: { if !$0 { addApplicationError = nil } }
+        )
+    }
+
+    private func selectFirstProfileIfNeeded() {
+        if let selectedProfileID,
+           controller.applicationProfiles.contains(where: { $0.id == selectedProfileID }) {
+            return
+        }
+        selectedProfileID = controller.applicationProfiles.first?.id
+    }
+
+    private func addApplication() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose an application"
+        panel.prompt = "Add"
+        panel.directoryURL = URL(fileURLWithPath: "/Applications", isDirectory: true)
+        panel.allowedContentTypes = [.application]
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+
+        guard panel.runModal() == .OK, let applicationURL = panel.url else { return }
+        guard let profileID = controller.addApplicationProfile(for: applicationURL) else {
+            addApplicationError = "EarKey could not read the selected application's identifier."
+            return
+        }
+        selectedProfileID = profileID
+    }
+
+    private func removeSelectedApplication() {
+        guard let selectedProfileID else { return }
+        controller.removeApplicationProfile(selectedProfileID)
+        self.selectedProfileID = controller.applicationProfiles.first?.id
+    }
+}
+
+private struct ApplicationIcon: View {
+    let bundleIdentifier: String
+
+    var body: some View {
+        Group {
+            if let icon {
+                Image(nsImage: icon)
+                    .resizable()
+                    .interpolation(.high)
+            } else {
+                Image(systemName: "app")
+                    .resizable()
+                    .scaledToFit()
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .aspectRatio(contentMode: .fit)
+    }
+
+    private var icon: NSImage? {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleIdentifier) else {
+            return nil
+        }
+        return NSWorkspace.shared.icon(forFile: url.path)
+    }
+}
+
+private struct ApplicationMappingControlRow: View {
+    @ObservedObject var controller: AppController
+    let profileID: UUID
+    let control: HIDControl
+    @State private var showingCustomShortcut = false
+
+    private var rule: MappingRule? {
+        controller.applicationMapping(profileID: profileID, control: control)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(.semibold))
+            HStack(spacing: 7) {
+                Picker("Action", selection: actionBinding) {
+                    Text("Use Default").tag(ApplicationMappingChoice.useDefault)
+                    ForEach(StarterMapping.allCases) { starter in
+                        Text("\(starter.title) — \(starter.detail)")
+                            .tag(ApplicationMappingChoice.example(starter))
+                    }
+                    Divider()
+                    if rule != nil {
+                        Text(customActionTitle).tag(ApplicationMappingChoice.custom)
+                    }
+                    Text(rule == nil ? "Custom…" : "Edit custom…")
+                        .tag(ApplicationMappingChoice.editCustom)
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity)
+
+                if case .custom = selectedAction {
+                    Picker("Activation", selection: modeBinding) {
+                        Text("Tap").tag(MappingMode.oneShot)
+                        Text("While Held").tag(MappingMode.holdThrough)
+                    }
+                    .labelsHidden()
+                    .frame(width: 102)
+                }
+            }
+        }
+        .padding(8)
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 9))
+        .sheet(isPresented: $showingCustomShortcut) {
+            ApplicationCustomShortcutSheet(
+                controller: controller,
+                profileID: profileID,
+                control: control
+            )
+        }
+    }
+
+    private var actionBinding: Binding<ApplicationMappingChoice> {
+        Binding(
+            get: { selectedAction },
+            set: { choice in
+                switch choice {
+                case .useDefault:
+                    controller.setApplicationMapping(
+                        profileID: profileID,
+                        control: control,
+                        shortcut: KeyboardShortcut(keyCode: nil, modifiers: [], keyName: nil),
+                        mode: .oneShot
+                    )
+                case .example(let starter):
+                    controller.applyStarterMapping(starter, to: control, profileID: profileID)
+                case .custom:
+                    break
+                case .editCustom:
+                    showingCustomShortcut = true
+                }
+            }
+        )
+    }
+
+    private var selectedAction: ApplicationMappingChoice {
+        guard rule != nil else { return .useDefault }
+        if let starter = controller.starterMapping(profileID: profileID, control: control) {
+            return .example(starter)
+        }
+        return .custom
+    }
+
+    private var customActionTitle: String {
+        "Custom — \(rule?.shortcut.displayName ?? "Not set")"
+    }
+
+    private var modeBinding: Binding<MappingMode> {
+        Binding(
+            get: { rule?.mode ?? .oneShot },
+            set: { mode in
+                guard let shortcut = rule?.shortcut else { return }
+                controller.setApplicationMapping(
+                    profileID: profileID,
+                    control: control,
+                    shortcut: shortcut,
+                    mode: mode
+                )
+            }
+        )
+    }
+
+    private var title: String {
+        switch control.usage {
+        case 0xEA: return "Volume Up"
+        case 0xE9: return "Volume Down"
+        default: return "Center Button"
+        }
+    }
+
+    private var icon: String {
+        switch control.usage {
+        case 0xEA: return "plus"
+        case 0xE9: return "minus"
+        default: return "circle.fill"
+        }
+    }
+}
+
+private enum ApplicationMappingChoice: Hashable {
+    case useDefault
+    case example(StarterMapping)
+    case custom
+    case editCustom
+}
+
+private struct ApplicationCustomShortcutSheet: View {
+    @ObservedObject var controller: AppController
+    let profileID: UUID
+    let control: HIDControl
+    @Environment(\.dismiss) private var dismiss
+
+    private var rule: MappingRule? {
+        controller.applicationMapping(profileID: profileID, control: control)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Custom application shortcut").font(.title2.bold())
+            Text("Record the shortcut to use for \(control.displayName.lowercased()) while this application is frontmost.")
+                .foregroundStyle(.secondary)
+            ShortcutRecorder(shortcut: shortcutBinding)
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding(24)
+        .frame(width: 420)
+    }
+
+    private var shortcutBinding: Binding<KeyboardShortcut> {
+        Binding(
+            get: { rule?.shortcut ?? KeyboardShortcut(keyCode: nil, modifiers: [], keyName: nil) },
+            set: {
+                controller.setApplicationMapping(
+                    profileID: profileID,
+                    control: control,
+                    shortcut: $0,
+                    mode: rule?.mode ?? .oneShot
+                )
+            }
+        )
+    }
 }
 
 private struct MappingControlRow: View {
