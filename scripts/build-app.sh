@@ -19,6 +19,31 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 install -m 755 ".build/release/EarKey" "$APP/Contents/MacOS/EarKey"
 install -m 644 "Info.plist" "$APP/Contents/Info.plist"
 install -m 644 "Assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+
+# Mac App Store validation requires a compiled asset catalog (Assets.car), not only
+# an .icns resource. Build it from the checked-in iconset on macOS runners.
+asset_catalog="$(mktemp -d)/EarKey.xcassets"
+trap 'rm -rf "$asset_catalog"' EXIT
+mkdir -p "$asset_catalog/AppIcon.appiconset"
+cp Assets/AppIcon.iconset/*.png "$asset_catalog/AppIcon.appiconset/"
+cat > "$asset_catalog/Contents.json" <<'EOF'
+{"info":{"author":"xcode","version":1}}
+EOF
+cat > "$asset_catalog/AppIcon.appiconset/Contents.json" <<'EOF'
+{"images":[
+{"filename":"icon_16x16.png","idiom":"mac","scale":"1x","size":"16x16"},
+{"filename":"icon_16x16@2x.png","idiom":"mac","scale":"2x","size":"16x16"},
+{"filename":"icon_32x32.png","idiom":"mac","scale":"1x","size":"32x32"},
+{"filename":"icon_32x32@2x.png","idiom":"mac","scale":"2x","size":"32x32"},
+{"filename":"icon_128x128.png","idiom":"mac","scale":"1x","size":"128x128"},
+{"filename":"icon_128x128@2x.png","idiom":"mac","scale":"2x","size":"128x128"},
+{"filename":"icon_256x256.png","idiom":"mac","scale":"1x","size":"256x256"},
+{"filename":"icon_256x256@2x.png","idiom":"mac","scale":"2x","size":"256x256"},
+{"filename":"icon_512x512.png","idiom":"mac","scale":"1x","size":"512x512"},
+{"filename":"icon_512x512@2x.png","idiom":"mac","scale":"2x","size":"512x512"}],"info":{"author":"xcode","version":1}}
+EOF
+xcrun actool --compile "$APP/Contents/Resources" --platform macosx \\
+    --minimum-deployment-target 14.0 --app-icon AppIcon "$asset_catalog"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$APP/Contents/Info.plist"
 
