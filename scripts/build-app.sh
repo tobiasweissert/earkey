@@ -44,7 +44,6 @@ cat > "$asset_catalog/AppIcon.appiconset/Contents.json" <<'EOF'
 EOF
 asset_info="$asset_catalog/asset-info.plist"
 xcrun actool --compile "$APP/Contents/Resources" --platform macosx --minimum-deployment-target 14.0 --app-icon AppIcon --output-partial-info-plist "$asset_info" "$asset_catalog"
-plutil -merge "$asset_info" "$APP/Contents/Info.plist"
 test -f "$APP/Contents/Resources/Assets.car"
 plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$BUILD_NUMBER" "$APP/Contents/Info.plist"
