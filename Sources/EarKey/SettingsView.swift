@@ -15,8 +15,8 @@ struct SettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if controller.canPost {
-                HStack(spacing: 12) {
+            if controller.permissionReady {
+                ZStack {
                     Picker("Settings section", selection: $selectedTab) {
                         Text("Controls").tag(SettingsTab.controls)
                         Text("Advanced").tag(SettingsTab.advanced)
@@ -25,19 +25,20 @@ struct SettingsView: View {
                     .labelsHidden()
                     .frame(width: 250)
 
-                    Spacer()
-
-                    Button {
-                        showingPrivacyInfo.toggle()
-                    } label: {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 16))
-                    }
-                    .buttonStyle(.plain)
-                    .help("Privacy information")
-                    .accessibilityLabel("Privacy information")
-                    .popover(isPresented: $showingPrivacyInfo, arrowEdge: .top) {
-                        PrivacyInfoView()
+                    HStack {
+                        Spacer()
+                        Button {
+                            showingPrivacyInfo.toggle()
+                        } label: {
+                            Image(systemName: "info.circle")
+                                .font(.system(size: 16))
+                        }
+                        .buttonStyle(.plain)
+                        .help("Privacy information")
+                        .accessibilityLabel("Privacy information")
+                        .popover(isPresented: $showingPrivacyInfo, arrowEdge: .top) {
+                            PrivacyInfoView()
+                        }
                     }
                 }
                 .padding(.horizontal, 22)
@@ -80,6 +81,7 @@ private struct PrivacyInfoView: View {
             privacyRow("Headset controls only", "EarKey does not inspect normal keyboard input.")
             privacyRow("Local settings", "Shortcuts stay in EarKey's app container.")
             privacyRow("Accessibility", "Used only to send the shortcuts you choose.")
+            privacyRow("Input Monitoring", "Used only to intercept configured media buttons before macOS opens Music.")
         }
         .padding(18)
         .frame(width: 330, alignment: .leading)
@@ -117,11 +119,11 @@ private struct OnboardingView: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 Label("Accessibility lets EarKey send your chosen shortcuts.", systemImage: "keyboard")
-                Label("EarKey only listens to supported wired remote controls.", systemImage: "lock.shield")
+                Label("Input Monitoring lets EarKey intercept configured media buttons before macOS handles them.", systemImage: "headphones")
             }
             .font(.callout)
             VStack(spacing: 10) {
-                Text("In System Settings, switch EarKey on.\nEarKey will continue automatically.")
+                Text("Allow both permissions in System Settings.\nEarKey will continue automatically.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -129,6 +131,9 @@ private struct OnboardingView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(.green)
                     .controlSize(.large)
+                if !controller.canListenForMediaKeys {
+                    Button("Open Input Monitoring Settings") { controller.openInputMonitoringSettings() }
+                }
             }
         }
         .padding(44)
@@ -278,6 +283,8 @@ private struct AdvancedMappingsView: View {
                 .help("Add application")
                 Button(action: removeSelectedApplication) {
                     Image(systemName: "minus")
+                        .frame(width: 30, height: 26)
+                        .contentShape(Rectangle())
                 }
                 .disabled(selectedProfileID == nil)
                 .help("Remove application")
@@ -353,25 +360,19 @@ private struct AdvancedMappingsView: View {
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
+        panel.treatsFilePackagesAsDirectories = false
+        panel.resolvesAliases = true
 
-        let completeSelection: (NSApplication.ModalResponse) -> Void = { response in
-            guard response == .OK, let applicationURL = panel.url else { return }
-            guard let profileID = controller.addApplicationProfile(for: applicationURL) else {
-                addApplicationError = "EarKey could not read the selected application's identifier."
-                return
-            }
-            selectedProfileID = profileID
+        // A modal panel remains reliable when EarKey transitions between its
+        // menu-bar and regular activation policies. Sheet presentation can be
+        // silently ignored while that transition is still settling.
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let applicationURL = panel.url else { return }
+        guard let profileID = controller.addApplicationProfile(for: applicationURL) else {
+            addApplicationError = "EarKey could not read the selected application's identifier."
+            return
         }
-
-        // Present the picker as a sheet. Unlike a standalone modal panel, this
-        // reliably appears above the Settings window after a SwiftUI button tap.
-        DispatchQueue.main.async {
-            if let window = NSApp.keyWindow ?? NSApp.mainWindow {
-                panel.beginSheetModal(for: window, completionHandler: completeSelection)
-            } else {
-                completeSelection(panel.runModal())
-            }
-        }
+        selectedProfileID = profileID
     }
 
     private func removeSelectedApplication() {
@@ -747,12 +748,12 @@ private struct EarPodsIllustration: View {
                             Text("+")
                                 .frame(maxHeight: .infinity)
                             Divider().opacity(0.35)
-                            RoundedRectangle(cornerRadius: 7)
-                                .fill(.gray.opacity(0.12))
-                                .frame(width: 50, height: 48)
+                            RoundedRectangle(cornerRadius: 9)
+                                .fill(.gray.opacity(0.28))
+                                .frame(width: 50, height: 88)
                                 .overlay {
-                                    RoundedRectangle(cornerRadius: 7)
-                                        .stroke(.gray.opacity(0.08), lineWidth: 1)
+                                    RoundedRectangle(cornerRadius: 9)
+                                        .stroke(.gray.opacity(0.24), lineWidth: 1)
                                 }
                                 .frame(maxHeight: .infinity)
                             Divider().opacity(0.35)

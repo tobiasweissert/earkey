@@ -137,20 +137,16 @@ final class HIDService {
         kIOHIDDeviceUsageKey as String: 0x01,
     ]
 
-    /// These dictionaries are deliberately narrower than a generic consumer-control
-    /// match so keyboards, Bluetooth AVRCP devices, and unrelated media controls are
-    /// never opened or seized.
+    /// Match the standard Consumer Control collection used by wired USB and audio
+    /// headsets.  The per-device classifier rejects keyboard/trackpad interfaces;
+    /// there is intentionally no vendor or product-name allowlist.
     private static let supportedDeviceMatches: [[String: Any]] = {
         var usb = consumerControlMatch
-        usb[kIOHIDVendorIDKey as String] = 1452
-        usb[kIOHIDProductKey as String] = "EarPods"
         usb[kIOHIDTransportKey as String] = "USB"
 
-        var analog = consumerControlMatch
-        analog[kIOHIDManufacturerKey as String] = "Apple"
-        analog[kIOHIDProductKey as String] = "Headset"
-        analog[kIOHIDTransportKey as String] = "Audio"
-        return [usb, analog]
+        var audio = consumerControlMatch
+        audio[kIOHIDTransportKey as String] = "Audio"
+        return [usb, audio]
     }()
 
     private static func describe(_ device: IOHIDDevice) -> HIDDeviceDescriptor {

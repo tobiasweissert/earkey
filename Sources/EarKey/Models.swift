@@ -40,11 +40,13 @@ struct HIDDeviceDescriptor: Codable, Hashable, Identifiable {
 
 enum HeadsetKind: String, Codable, CaseIterable {
     case usbEarPods
+    case usbHeadset
     case analogJack
 
     var diagnosticLabel: String {
         switch self {
         case .usbEarPods: return "USB-C"
+        case .usbHeadset: return "USB"
         case .analogJack: return "3.5 mm"
         }
     }
@@ -56,9 +58,23 @@ enum HeadsetKind: String, Codable, CaseIterable {
             return .usbEarPods
         }
 
+        // HIDService only delivers Consumer Control devices.  Accept generic USB
+        // headset/remotes here, while keeping keyboard and trackpad interfaces out.
+        if device.transport.caseInsensitiveCompare("USB") == .orderedSame,
+           !device.product.localizedCaseInsensitiveContains("keyboard"),
+           !device.product.localizedCaseInsensitiveContains("trackpad") {
+            return .usbHeadset
+        }
+
         if device.transport.caseInsensitiveCompare("Audio") == .orderedSame,
            device.manufacturer.caseInsensitiveCompare("Apple") == .orderedSame,
            device.product.caseInsensitiveCompare("Headset") == .orderedSame {
+            return .analogJack
+        }
+
+        if device.transport.caseInsensitiveCompare("Audio") == .orderedSame,
+           !device.product.localizedCaseInsensitiveContains("keyboard"),
+           !device.product.localizedCaseInsensitiveContains("trackpad") {
             return .analogJack
         }
 

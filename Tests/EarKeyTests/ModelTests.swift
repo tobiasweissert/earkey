@@ -163,7 +163,7 @@ final class ModelTests: XCTestCase {
         )
     }
 
-    func testSupportedHeadsetClassificationIsNarrow() {
+    func testSupportedHeadsetClassificationAcceptsGenericUSBConsumerControls() {
         XCTAssertEqual(HeadsetKind.classify(device), .usbEarPods)
         XCTAssertEqual(HeadsetKind.classify(analogDevice), .analogJack)
 
@@ -177,7 +177,12 @@ final class ModelTests: XCTestCase {
 
         var thirdPartyConsumerControl = device
         thirdPartyConsumerControl.vendorID = 1234
-        XCTAssertNil(HeadsetKind.classify(thirdPartyConsumerControl))
+        XCTAssertEqual(HeadsetKind.classify(thirdPartyConsumerControl), .usbHeadset)
+
+        var thirdPartyAudioRemote = analogDevice
+        thirdPartyAudioRemote.manufacturer = "Generic"
+        thirdPartyAudioRemote.product = "Inline Remote"
+        XCTAssertEqual(HeadsetKind.classify(thirdPartyAudioRemote), .analogJack)
     }
 
     func testOneMappingRoutesBothSupportedTransports() {

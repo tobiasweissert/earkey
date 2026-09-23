@@ -12,15 +12,22 @@ final class AppController: ObservableObject {
     @Published var connectedDevices: [HIDDeviceDescriptor] = []
     @Published var recentEvents: [String] = []
     @Published var canPost = false
+    @Published var canListenForMediaKeys = false
     @Published var status: CaptureStatus = .disabled
     @Published var analogConnectionState: AnalogConnectionState = .readyUnknown
 
     private let hid = HIDService()
+    private let mediaKeys = MediaKeyMonitor()
+    private let nowPlayingKeys = NowPlayingMediaKeyMonitor()
     private let analogMonitor = AnalogJackMonitor()
     private let poster = ShortcutPoster()
     private let defaults = UserDefaults.standard
     private var terminationObserver: NSObjectProtocol?
     private var activeHolds: [ActiveControl: ActiveHold] = [:]
+    private var lastSystemMediaEvent = Date.distantPast
+    private var lastSystemPress: [HIDControl: Date] = [:]
+    private var lastRoutedPress: [HIDControl: (date: Date, registryID: UInt64)] = [:]
+    private var suppressedInputs = Set<ActiveControl>()
     private static let logger = Logger(subsystem: "ch.tobiasweissert.earkey", category: "app")
     private static let timestampFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -50,6 +57,8 @@ final class AppController: ObservableObject {
         loadApplicationMappings()
         refreshPermissions()
         wireHID()
+        wireMediaKeys()
+        wireNowPlayingKeys()
         analogMonitor.onStateChange = { [weak self] state in
             self?.analogConnectionChanged(state)
         }
@@ -68,10 +77,10 @@ final class AppController: ObservableObject {
         if let terminationObserver { NotificationCenter.default.removeObserver(terminationObserver) }
     }
 
-    // Headset-class HID devices are not protected keyboard devices, so reading
-    // them does not require Input Monitoring. Posting the replacement shortcut
-    // still requires Accessibility/event-posting permission.
-    var permissionReady: Bool { canPost }
+    // Posting shortcuts requires Accessibility; intercepting system-routed media
+    // keys requires Input Monitoring. Both are needed for consistent third-party
+    // USB headset support.
+    var permissionReady: Bool { canPost && canListenForMediaKeys }
 
     var enabledMappings: [MappingRule] { mappings.filter(\.isEnabled) }
 
@@ -81,8 +90,13 @@ final class AppController: ObservableObject {
         HIDControl(usagePage: 0x0C, usage: 0xE9),
     ]
 
-    var isUSBEarPodsConnected: Bool {
-        connectedDevices.contains { HeadsetKind.classify($0) == .usbEarPods }
+    var isUSBHeadsetConnected: Bool {
+        connectedDevices.contains {
+            switch HeadsetKind.classify($0) {
+            case .usbEarPods, .usbHeadset: return true
+            default: return false
+            }
+        }
     }
 
     var isAnalogHeadsetConnected: Bool {
@@ -90,14 +104,14 @@ final class AppController: ObservableObject {
     }
 
     var isAnyRemoteConnected: Bool {
-        isUSBEarPodsConnected || isAnalogHeadsetConnected
+        isUSBHeadsetConnected || isAnalogHeadsetConnected
     }
 
     var connectionSummary: String {
-        switch (isUSBEarPodsConnected, analogConnectionState) {
-        case (true, .connected): return "USB-C EarPods and 3.5 mm headset connected"
-        case (true, .readyUnknown): return "USB-C EarPods connected • 3.5 mm remote ready"
-        case (true, .disconnected): return "USB-C EarPods connected"
+        switch (isUSBHeadsetConnected, analogConnectionState) {
+        case (true, .connected): return "USB headset and 3.5 mm headset connected"
+        case (true, .readyUnknown): return "USB headset connected • 3.5 mm remote ready"
+        case (true, .disconnected): return "USB headset connected"
         case (false, .connected): return "3.5 mm headset connected"
         case (false, .readyUnknown): return "3.5 mm remote ready"
         case (false, .disconnected): return "Wired remote not connected"
@@ -125,14 +139,23 @@ final class AppController: ObservableObject {
 
     func refreshPermissions() {
         canPost = AXIsProcessTrusted() || CGPreflightPostEventAccess()
+        canListenForMediaKeys = CGPreflightListenEventAccess()
     }
 
     func requestPermissions() {
         _ = CGRequestPostEventAccess()
+        _ = CGRequestListenEventAccess()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             self?.refreshPermissions()
             self?.refreshCapture()
         }
+    }
+
+    func openInputMonitoringSettings() {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") else {
+            return
+        }
+        NSWorkspace.shared.open(url)
     }
 
     func updateMapping(_ rule: MappingRule) {
@@ -401,14 +424,16 @@ final class AppController: ObservableObject {
     }
 
     func pollPermissions() {
-        let wasAllowed = canPost
+        let wasAllowed = permissionReady
         refreshPermissions()
-        if canPost && !wasAllowed { refreshCapture() }
+        if permissionReady && !wasAllowed { refreshCapture() }
     }
 
     func shutdown() {
         poster.releaseAll()
         hid.stop()
+        mediaKeys.stop()
+        nowPlayingKeys.stop()
         analogMonitor.stop()
     }
 
@@ -427,10 +452,77 @@ final class AppController: ObservableObject {
         }
     }
 
+    private func wireMediaKeys() {
+        mediaKeys.shouldHandle = { [weak self] control in
+            guard let self else { return false }
+            let effectiveMappings = ApplicationMappingResolver.effectiveMappings(
+                defaults: self.mappings,
+                profiles: self.applicationProfiles,
+                frontmostBundleIdentifier: NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                isEnabled: self.applicationMappingsEnabled
+            )
+            return effectiveMappings.contains { $0.isEnabled && $0.control == control }
+        }
+        mediaKeys.onInput = { [weak self] control, isPressed, isRepeat in
+            guard let self else { return }
+            self.lastSystemMediaEvent = Date()
+            _ = self.receiveSystemMediaKey(control, isPressed: isPressed, isRepeat: isRepeat)
+        }
+        mediaKeys.onError = { [weak self] message in
+            Task { @MainActor in self?.failCapture(message) }
+        }
+    }
+
+    private func wireNowPlayingKeys() {
+        nowPlayingKeys.onCommand = { [weak self] control in
+            guard let self,
+                  Date().timeIntervalSince(self.lastSystemMediaEvent) < 0.6,
+                  self.receiveSystemMediaKey(control, isPressed: true, isRepeat: false)
+            else { return }
+            _ = self.receiveSystemMediaKey(control, isPressed: false, isRepeat: false)
+        }
+    }
+
+    @discardableResult
+    private func receiveSystemMediaKey(
+        _ control: HIDControl,
+        isPressed: Bool,
+        isRepeat: Bool
+    ) -> Bool {
+        if isPressed, !isRepeat {
+            let now = Date()
+            if let previous = lastSystemPress[control], now.timeIntervalSince(previous) < 0.75 {
+                return false
+            }
+            lastSystemPress[control] = now
+        }
+
+        let device = HIDDeviceDescriptor(
+            vendorID: 0,
+            productID: 0,
+            manufacturer: "System media key",
+            product: "USB headset remote",
+            transport: "USB",
+            serialNumber: nil,
+            registryID: 0
+        )
+        deviceAdded(device)
+        received(
+            LearnedInput(device: device, control: control, isPressed: isPressed),
+            isRepeat: isRepeat
+        )
+        return true
+    }
+
     private func refreshCapture() {
         poster.releaseAll()
         activeHolds.removeAll()
+        suppressedInputs.removeAll()
+        lastRoutedPress.removeAll()
+        lastSystemPress.removeAll()
         connectedDevices.removeAll()
+        mediaKeys.stop()
+        nowPlayingKeys.stop()
 
         guard permissionReady else {
             status = .needsPermission
@@ -447,6 +539,8 @@ final class AppController: ObservableObject {
 
         status = .active(0)
         hid.startCapture()
+        mediaKeys.start()
+        nowPlayingKeys.start()
         updateActiveStatus()
     }
 
@@ -476,6 +570,24 @@ final class AppController: ObservableObject {
 
         guard permissionReady else { return }
         let activeControl = ActiveControl(registryID: input.device.registryID, control: input.control)
+
+        // Some USB headsets produce both a device-level HID value and a system
+        // media-key event for one physical press. Keep the first source and
+        // suppress the complete down/up pair from the second source.
+        if input.isPressed, !isRepeat {
+            let now = Date()
+            if let previous = lastRoutedPress[input.control],
+               previous.registryID != input.device.registryID,
+               now.timeIntervalSince(previous.date) < 0.75 {
+                suppressedInputs.insert(activeControl)
+                log("Deduplicated \(input.control.displayName) from \(source)")
+                return
+            }
+            lastRoutedPress[input.control] = (now, input.device.registryID)
+        } else if !input.isPressed, suppressedInputs.remove(activeControl) != nil {
+            return
+        }
+
         if !input.isPressed, let activeHold = activeHolds.removeValue(forKey: activeControl) {
             log("Output: \(activeHold.shortcut.displayName) up")
             poster.release(mappingID: activeHold.mappingID)
@@ -527,7 +639,10 @@ final class AppController: ObservableObject {
     private func updateActiveStatus() {
         guard case .active = status else { return }
         let usbCount = connectedDevices.filter {
-            HeadsetKind.classify($0) == .usbEarPods
+            switch HeadsetKind.classify($0) {
+            case .usbEarPods, .usbHeadset: return true
+            default: return false
+            }
         }.count
         let analogCount = analogConnectionState == .connected ? 1 : 0
         status = .active(usbCount + analogCount)

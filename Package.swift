@@ -13,6 +13,7 @@ let package = Package(
                 .linkedFramework("CoreGraphics"),
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("IOKit"),
+                .linkedFramework("MediaPlayer"),
             ]
         ),
         .testTarget(name: "EarKeyTests", dependencies: ["EarKey"])

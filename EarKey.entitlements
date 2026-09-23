@@ -10,7 +10,10 @@
     <!-- Required for Mac App Store distribution. -->
     <key>com.apple.security.app-sandbox</key>
     <true/>
-    <!-- EarKey only opens the Apple USB-C EarPods consumer-control device. -->
+    <!-- Required for choosing an application in Advanced settings. -->
+    <key>com.apple.security.files.user-selected.read-only</key>
+    <true/>
+    <!-- EarKey opens supported USB headset consumer-control devices. -->
     <key>com.apple.security.device.usb</key>
     <true/>
 </dict>
