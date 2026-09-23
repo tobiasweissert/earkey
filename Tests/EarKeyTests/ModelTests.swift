@@ -49,6 +49,13 @@ final class ModelTests: XCTestCase {
         XCTAssertFalse(shortcut.isEmpty)
     }
 
+    func testVolumeControlsUseStandardConsumerUsages() {
+        XCTAssertEqual(HIDControl.volumeUp.usage, 0xE9)
+        XCTAssertEqual(HIDControl.volumeUp.displayName, "Volume Up")
+        XCTAssertEqual(HIDControl.volumeDown.usage, 0xEA)
+        XCTAssertEqual(HIDControl.volumeDown.displayName, "Volume Down")
+    }
+
     func testMappingRoundTrip() throws {
         let original = MappingRule(
             control: control,
@@ -75,7 +82,7 @@ final class ModelTests: XCTestCase {
     }
 
     func testApplicationMappingsOverrideOnlyConfiguredControls() {
-        let volumeUp = HIDControl(usagePage: 0x0C, usage: 0xEA)
+        let volumeUp = HIDControl.volumeUp
         let defaultCenter = rule(mode: .holdThrough)
         let defaultVolume = MappingRule(
             control: volumeUp,
@@ -267,6 +274,97 @@ final class ModelTests: XCTestCase {
         )
     }
 
+    func testVariableHIDValueProducesBalancedTransitionsAndRepeat() throws {
+        var interpreter = HIDValueInterpreter()
+        let descriptor = hidDescriptor(usage: 0xCD, isArray: false)
+
+        XCTAssertEqual(try interpreter.interpret(descriptor: descriptor, rawValue: 1), [
+            HIDDecodedTransition(control: control, isPressed: true, isRepeat: false),
+        ])
+        XCTAssertEqual(try interpreter.interpret(descriptor: descriptor, rawValue: 1), [
+            HIDDecodedTransition(control: control, isPressed: true, isRepeat: true),
+        ])
+        XCTAssertEqual(try interpreter.interpret(descriptor: descriptor, rawValue: 0), [
+            HIDDecodedTransition(control: control, isPressed: false, isRepeat: false),
+        ])
+    }
+
+    func testSelectorArrayUsesRawValueAsConsumerUsage() throws {
+        var interpreter = HIDValueInterpreter()
+        let descriptor = hidDescriptor(usage: UInt32.max, isArray: true)
+
+        XCTAssertEqual(try interpreter.interpret(descriptor: descriptor, rawValue: 0xCD), [
+            HIDDecodedTransition(control: control, isPressed: true, isRepeat: false),
+        ])
+        XCTAssertEqual(try interpreter.interpret(descriptor: descriptor, rawValue: 0xCD), [
+            HIDDecodedTransition(control: control, isPressed: true, isRepeat: true),
+        ])
+        XCTAssertEqual(try interpreter.interpret(descriptor: descriptor, rawValue: 0), [
+            HIDDecodedTransition(control: control, isPressed: false, isRepeat: false),
+        ])
+    }
+
+    func testSelectorArrayReleasesOldUsageBeforeSelectingNewUsage() throws {
+        var interpreter = HIDValueInterpreter()
+        let descriptor = hidDescriptor(usage: UInt32.max, isArray: true)
+        let volumeUp = HIDControl.volumeUp
+        _ = try interpreter.interpret(descriptor: descriptor, rawValue: 0xCD)
+
+        XCTAssertEqual(try interpreter.interpret(descriptor: descriptor, rawValue: 0xE9), [
+            HIDDecodedTransition(control: control, isPressed: false, isRepeat: false),
+            HIDDecodedTransition(control: volumeUp, isPressed: true, isRepeat: false),
+        ])
+    }
+
+    func testSelectorArrayTracksSlotsIndependently() throws {
+        var interpreter = HIDValueInterpreter()
+        let first = hidDescriptor(cookie: 9, usage: UInt32.max, isArray: true)
+        let second = hidDescriptor(cookie: 10, usage: UInt32.max, isArray: true)
+        let volumeDown = HIDControl.volumeDown
+
+        _ = try interpreter.interpret(descriptor: first, rawValue: 0xCD)
+        XCTAssertEqual(try interpreter.interpret(descriptor: second, rawValue: 0xEA), [
+            HIDDecodedTransition(control: volumeDown, isPressed: true, isRepeat: false),
+        ])
+        XCTAssertEqual(try interpreter.interpret(descriptor: first, rawValue: 0), [
+            HIDDecodedTransition(control: control, isPressed: false, isRepeat: false),
+        ])
+    }
+
+    func testHIDInterpreterRejectsUnknownConsumerUsage() {
+        var interpreter = HIDValueInterpreter()
+        let descriptor = hidDescriptor(usage: UInt32.max, isArray: true)
+
+        XCTAssertThrowsError(try interpreter.interpret(descriptor: descriptor, rawValue: 0x123)) {
+            XCTAssertEqual($0 as? HIDValueInterpretationError, .unsupportedUsage(0x123))
+        }
+    }
+
+    func testHIDInterpreterIgnoresOtherUsagePages() throws {
+        var interpreter = HIDValueInterpreter()
+        var descriptor = hidDescriptor(usage: 0xCD, isArray: false)
+        descriptor.usagePage = 0x0B
+
+        XCTAssertEqual(try interpreter.interpret(descriptor: descriptor, rawValue: 1), [])
+    }
+
+    func testSystemMediaKeyTrackerRequiresPairedDownBeforeUp() {
+        var tracker = MediaKeyPressTracker()
+
+        XCTAssertFalse(tracker.keyUp(control))
+        tracker.keyDown(control)
+        XCTAssertTrue(tracker.keyUp(control))
+        XCTAssertFalse(tracker.keyUp(control))
+    }
+
+    func testSystemMediaKeyTrackerClearsStateOnStop() {
+        var tracker = MediaKeyPressTracker()
+        tracker.keyDown(control)
+        tracker.clear()
+
+        XCTAssertFalse(tracker.keyUp(control))
+    }
+
     func testHoldThroughRoutesDownAndUpButIgnoresRepeat() {
         let rule = rule(mode: .holdThrough)
         let down = LearnedInput(device: device, control: control, isPressed: true)
@@ -357,6 +455,19 @@ final class ModelTests: XCTestCase {
             control: control,
             shortcut: shortcut,
             mode: mode
+        )
+    }
+
+    private func hidDescriptor(
+        cookie: UInt32 = 9,
+        usage: UInt32,
+        isArray: Bool
+    ) -> HIDElementValueDescriptor {
+        HIDElementValueDescriptor(
+            identity: HIDElementIdentity(registryID: device.registryID, cookie: cookie),
+            usagePage: 0x0C,
+            usage: usage,
+            isArray: isArray
         )
     }
 }

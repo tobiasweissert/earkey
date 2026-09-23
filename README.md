@@ -9,9 +9,13 @@ volume-up, center, and volume-down controls to keyboard shortcuts.
 - macOS 14 or newer
 - Apple USB-C EarPods or an Apple-compatible CTIA three-button headset
 - Accessibility permission for posting the configured shortcuts
+- Input Monitoring permission for intercepting configured media buttons
 
-EarKey reads the wired remote's consumer-control interface directly. It does not need
-Input Monitoring and does not inspect normal keyboard input.
+EarKey captures supported USB consumer-control interfaces exclusively so mapped
+button presses do not also reach media apps. Input Monitoring is used only for
+headset controls that macOS exposes as system media-key events; EarKey does not
+inspect normal keyboard input. If macOS handles a media-key press before EarKey can
+intercept it, EarKey reports that remote as unsupported instead of firing twice.
 
 ## Build and run
 
@@ -63,8 +67,8 @@ Store package. Submission copy, review notes, and the release checklist are in
 ## Setup
 
 1. Click the remote icon in the menu bar.
-2. Open Accessibility Settings and enable EarKey. The onboarding window checks
-   permission automatically.
+2. Allow EarKey in Accessibility and Input Monitoring. The onboarding window checks
+   both permissions automatically.
 3. Record a shortcut for any of the three buttons, then connect USB-C EarPods or
    a compatible headset to the 3.5 mm jack.
 4. Choose **Tap** for a single key press or **While Held** for push-to-talk and

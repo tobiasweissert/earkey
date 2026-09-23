@@ -18,13 +18,11 @@ final class AppController: ObservableObject {
 
     private let hid = HIDService()
     private let mediaKeys = MediaKeyMonitor()
-    private let nowPlayingKeys = NowPlayingMediaKeyMonitor()
     private let analogMonitor = AnalogJackMonitor()
     private let poster = ShortcutPoster()
     private let defaults = UserDefaults.standard
     private var terminationObserver: NSObjectProtocol?
     private var activeHolds: [ActiveControl: ActiveHold] = [:]
-    private var lastSystemMediaEvent = Date.distantPast
     private var lastSystemPress: [HIDControl: Date] = [:]
     private var lastRoutedPress: [HIDControl: (date: Date, registryID: UInt64)] = [:]
     private var suppressedInputs = Set<ActiveControl>()
@@ -58,7 +56,6 @@ final class AppController: ObservableObject {
         refreshPermissions()
         wireHID()
         wireMediaKeys()
-        wireNowPlayingKeys()
         analogMonitor.onStateChange = { [weak self] state in
             self?.analogConnectionChanged(state)
         }
@@ -85,9 +82,9 @@ final class AppController: ObservableObject {
     var enabledMappings: [MappingRule] { mappings.filter(\.isEnabled) }
 
     static let remoteControls = [
-        HIDControl(usagePage: 0x0C, usage: 0xEA),
+        HIDControl.volumeUp,
         HIDControl(usagePage: 0x0C, usage: 0xCD),
-        HIDControl(usagePage: 0x0C, usage: 0xE9),
+        HIDControl.volumeDown,
     ]
 
     var isUSBHeadsetConnected: Bool {
@@ -124,6 +121,7 @@ final class AppController: ObservableObject {
         case .needsPermission: return "Permissions needed"
         case .discovering: return "Waiting for setup"
         case .active(let count): return count == 0 ? "Waiting for headset" : "Active"
+        case .unsupported: return "Unsupported remote"
         case .error: return "Needs attention"
         }
     }
@@ -132,7 +130,15 @@ final class AppController: ObservableObject {
         switch status {
         case .active(let count):
             return count == 0 ? connectionSummary : "\(count) wired remote\(count == 1 ? "" : "s") connected"
+        case .unsupported(let message): return message
         case .error(let message): return message
+        default: return nil
+        }
+    }
+
+    var captureIssue: String? {
+        switch status {
+        case .unsupported(let message), .error(let message): return message
         default: return nil
         }
     }
@@ -199,7 +205,7 @@ final class AppController: ObservableObject {
     func applyStarterMapping(_ starter: StarterMapping, to control: HIDControl) {
         if starter == .keynoteClicker {
             setRemoteMapping(
-                control: HIDControl(usagePage: 0x0C, usage: 0xEA),
+                control: .volumeUp,
                 shortcut: KeyboardShortcut(keyCode: 35, modifiers: [.option, .command], keyName: "P"),
                 mode: .oneShot
             )
@@ -209,7 +215,7 @@ final class AppController: ObservableObject {
                 mode: starter.mode
             )
             setRemoteMapping(
-                control: HIDControl(usagePage: 0x0C, usage: 0xE9),
+                control: .volumeDown,
                 shortcut: KeyboardShortcut(keyCode: 123, modifiers: [], keyName: "←"),
                 mode: .oneShot
             )
@@ -333,7 +339,7 @@ final class AppController: ObservableObject {
         if starter == .keynoteClicker {
             setApplicationMapping(
                 profileID: profileID,
-                control: HIDControl(usagePage: 0x0C, usage: 0xEA),
+                control: .volumeUp,
                 shortcut: KeyboardShortcut(keyCode: 35, modifiers: [.option, .command], keyName: "P"),
                 mode: .oneShot
             )
@@ -345,7 +351,7 @@ final class AppController: ObservableObject {
             )
             setApplicationMapping(
                 profileID: profileID,
-                control: HIDControl(usagePage: 0x0C, usage: 0xE9),
+                control: .volumeDown,
                 shortcut: KeyboardShortcut(keyCode: 123, modifiers: [], keyName: "←"),
                 mode: .oneShot
             )
@@ -377,7 +383,7 @@ final class AppController: ObservableObject {
     private func isKeynoteClickerConfigured() -> Bool {
         let expected: [(HIDControl, KeyboardShortcut)] = [
             (
-                HIDControl(usagePage: 0x0C, usage: 0xEA),
+                .volumeUp,
                 KeyboardShortcut(keyCode: 35, modifiers: [.option, .command], keyName: "P")
             ),
             (
@@ -385,7 +391,7 @@ final class AppController: ObservableObject {
                 KeyboardShortcut(keyCode: 124, modifiers: [], keyName: "→")
             ),
             (
-                HIDControl(usagePage: 0x0C, usage: 0xE9),
+                .volumeDown,
                 KeyboardShortcut(keyCode: 123, modifiers: [], keyName: "←")
             ),
         ]
@@ -399,7 +405,7 @@ final class AppController: ObservableObject {
     private func isKeynoteClickerConfigured(profileID: UUID) -> Bool {
         let expected: [(HIDControl, KeyboardShortcut)] = [
             (
-                HIDControl(usagePage: 0x0C, usage: 0xEA),
+                .volumeUp,
                 KeyboardShortcut(keyCode: 35, modifiers: [.option, .command], keyName: "P")
             ),
             (
@@ -407,7 +413,7 @@ final class AppController: ObservableObject {
                 KeyboardShortcut(keyCode: 124, modifiers: [], keyName: "→")
             ),
             (
-                HIDControl(usagePage: 0x0C, usage: 0xE9),
+                .volumeDown,
                 KeyboardShortcut(keyCode: 123, modifiers: [], keyName: "←")
             ),
         ]
@@ -433,7 +439,6 @@ final class AppController: ObservableObject {
         poster.releaseAll()
         hid.stop()
         mediaKeys.stop()
-        nowPlayingKeys.stop()
         analogMonitor.stop()
     }
 
@@ -450,6 +455,11 @@ final class AppController: ObservableObject {
         hid.onError = { [weak self] message in
             Task { @MainActor in self?.failCapture(message) }
         }
+        hid.onCaptureUnavailable = { [weak self] device, message in
+            Task { @MainActor in
+                self?.unsupportedCapture("\(device.displayName): \(message)")
+            }
+        }
     }
 
     private func wireMediaKeys() {
@@ -465,21 +475,15 @@ final class AppController: ObservableObject {
         }
         mediaKeys.onInput = { [weak self] control, isPressed, isRepeat in
             guard let self else { return }
-            self.lastSystemMediaEvent = Date()
             _ = self.receiveSystemMediaKey(control, isPressed: isPressed, isRepeat: isRepeat)
+        }
+        mediaKeys.onUnsupported = { [weak self] control in
+            self?.unsupportedCapture(
+                "macOS handled \(control.displayName) before EarKey could intercept it. This remote cannot be mapped reliably."
+            )
         }
         mediaKeys.onError = { [weak self] message in
             Task { @MainActor in self?.failCapture(message) }
-        }
-    }
-
-    private func wireNowPlayingKeys() {
-        nowPlayingKeys.onCommand = { [weak self] control in
-            guard let self,
-                  Date().timeIntervalSince(self.lastSystemMediaEvent) < 0.6,
-                  self.receiveSystemMediaKey(control, isPressed: true, isRepeat: false)
-            else { return }
-            _ = self.receiveSystemMediaKey(control, isPressed: false, isRepeat: false)
         }
     }
 
@@ -522,7 +526,6 @@ final class AppController: ObservableObject {
         lastSystemPress.removeAll()
         connectedDevices.removeAll()
         mediaKeys.stop()
-        nowPlayingKeys.stop()
 
         guard permissionReady else {
             status = .needsPermission
@@ -540,11 +543,13 @@ final class AppController: ObservableObject {
         status = .active(0)
         hid.startCapture()
         mediaKeys.start()
-        nowPlayingKeys.start()
         updateActiveStatus()
     }
 
     private func deviceAdded(_ device: HIDDeviceDescriptor) {
+        if case .capture = hid.mode {
+            log("Exclusive capture active for \(device.displayName)")
+        }
         if !connectedDevices.contains(where: { $0.registryID == device.registryID }) {
             connectedDevices.append(device)
         }
@@ -627,8 +632,23 @@ final class AppController: ObservableObject {
 
     private func failCapture(_ message: String) {
         poster.releaseAll()
+        log("Capture error: \(message)")
         status = .error(message)
-        DispatchQueue.main.async { [weak self] in self?.hid.stop() }
+        DispatchQueue.main.async { [weak self] in
+            self?.hid.stop()
+            self?.mediaKeys.stop()
+        }
+    }
+
+    private func unsupportedCapture(_ message: String) {
+        poster.releaseAll()
+        activeHolds.removeAll()
+        log("Unsupported capture: \(message)")
+        status = .unsupported(message)
+        DispatchQueue.main.async { [weak self] in
+            self?.hid.stop()
+            self?.mediaKeys.stop()
+        }
     }
 
     private func analogConnectionChanged(_ state: AnalogConnectionState) {

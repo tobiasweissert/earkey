@@ -114,6 +114,9 @@ struct HIDControl: Codable, Hashable {
     var usagePage: UInt32
     var usage: UInt32
 
+    static let volumeUp = HIDControl(usagePage: 0x0C, usage: 0xE9)
+    static let volumeDown = HIDControl(usagePage: 0x0C, usage: 0xEA)
+
     var displayName: String {
         guard usagePage == 0x0C else {
             return String(format: "Usage 0x%X:0x%X", usagePage, usage)
@@ -134,8 +137,8 @@ struct HIDControl: Codable, Hashable {
         0xCD: "Play / Pause",
         0xCF: "Voice Command",
         0xE2: "Mute",
-        0xE9: "Volume Down",
-        0xEA: "Volume Up",
+        0xE9: "Volume Up",
+        0xEA: "Volume Down",
     ]
 
     static let passthroughUsages: Set<UInt32> = [
@@ -304,6 +307,7 @@ enum CaptureStatus: Equatable {
     case needsPermission
     case discovering
     case active(Int)
+    case unsupported(String)
     case error(String)
 }
 

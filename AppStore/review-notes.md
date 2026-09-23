@@ -4,7 +4,7 @@ EarKey is a local macOS menu-bar utility that maps the three consumer-control bu
 
 ## Permission rationale
 
-EarKey requests **Accessibility** only to post the keyboard shortcuts selected by the user. It does not request Input Monitoring and does not read ordinary keyboard input.
+EarKey requests **Accessibility** only to post the keyboard shortcuts selected by the user. It requests **Input Monitoring** to intercept configured wired-headset media buttons before macOS routes them to a media application. It does not read ordinary keyboard input.
 
 ## Hardware required to exercise the primary feature
 
@@ -13,8 +13,8 @@ EarKey requests **Accessibility** only to post the keyboard shortcuts selected b
 
 ## Review steps
 
-1. Launch EarKey and choose **Open Accessibility Settings**.
-2. Enable EarKey in System Settings → Privacy & Security → Accessibility.
+1. Launch EarKey and choose **Allow Accessibility Access**.
+2. Enable EarKey in System Settings → Privacy & Security → Accessibility and Input Monitoring.
 3. Return to EarKey and choose a starter mapping (for example, **Apple Dictation**) or record a custom shortcut.
 4. Connect one of the compatible wired headsets listed above.
 5. Press the chosen remote button and verify that the selected shortcut is sent.

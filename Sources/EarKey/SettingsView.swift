@@ -11,36 +11,17 @@ private enum SettingsTab: Hashable {
 struct SettingsView: View {
     @ObservedObject var controller: AppController
     @State private var selectedTab: SettingsTab = .controls
-    @State private var showingPrivacyInfo = false
 
     var body: some View {
         VStack(spacing: 0) {
             if controller.permissionReady {
-                ZStack {
-                    Picker("Settings section", selection: $selectedTab) {
-                        Text("Controls").tag(SettingsTab.controls)
-                        Text("Advanced").tag(SettingsTab.advanced)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 250)
-
-                    HStack {
-                        Spacer()
-                        Button {
-                            showingPrivacyInfo.toggle()
-                        } label: {
-                            Image(systemName: "info.circle")
-                                .font(.system(size: 16))
-                        }
-                        .buttonStyle(.plain)
-                        .help("Privacy information")
-                        .accessibilityLabel("Privacy information")
-                        .popover(isPresented: $showingPrivacyInfo, arrowEdge: .top) {
-                            PrivacyInfoView()
-                        }
-                    }
+                Picker("Settings section", selection: $selectedTab) {
+                    Text("Controls").tag(SettingsTab.controls)
+                    Text("Advanced").tag(SettingsTab.advanced)
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 250)
                 .padding(.horizontal, 22)
                 .padding(.top, 14)
                 .padding(.bottom, 12)
@@ -67,36 +48,6 @@ struct SettingsView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             controller.pollPermissions()
-        }
-    }
-}
-
-private struct PrivacyInfoView: View {
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("Private by design", systemImage: "lock.shield.fill")
-                .font(.headline)
-                .foregroundStyle(.tint)
-            privacyRow("On-device", "No account, analytics, advertising, or remote service.")
-            privacyRow("Headset controls only", "EarKey does not inspect normal keyboard input.")
-            privacyRow("Local settings", "Shortcuts stay in EarKey's app container.")
-            privacyRow("Accessibility", "Used only to send the shortcuts you choose.")
-            privacyRow("Input Monitoring", "Used only to intercept configured media buttons before macOS opens Music.")
-        }
-        .padding(18)
-        .frame(width: 330, alignment: .leading)
-    }
-
-    private func privacyRow(_ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
-            Image(systemName: "checkmark.circle.fill")
-                .foregroundStyle(.green)
-                .font(.caption)
-                .padding(.top, 2)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.callout.weight(.semibold))
-                Text(detail).font(.caption).foregroundStyle(.secondary)
-            }
         }
     }
 }
@@ -168,6 +119,23 @@ private struct EarPodsMappingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let issue = controller.captureIssue {
+                Label {
+                    Text(issue)
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .padding(.horizontal, 22)
+                .padding(.top, 12)
+            }
+
             HStack(spacing: 16) {
                 EarPodsIllustration(
                     isConnected: controller.isAnyRemoteConnected,
@@ -513,16 +481,16 @@ private struct ApplicationMappingControlRow: View {
 
     private var title: String {
         switch control.usage {
-        case 0xEA: return "Volume Up"
-        case 0xE9: return "Volume Down"
+        case 0xE9: return "Volume Up"
+        case 0xEA: return "Volume Down"
         default: return "Center Button"
         }
     }
 
     private var icon: String {
         switch control.usage {
-        case 0xEA: return "plus"
-        case 0xE9: return "minus"
+        case 0xE9: return "plus"
+        case 0xEA: return "minus"
         default: return "circle.fill"
         }
     }
@@ -675,16 +643,16 @@ private struct MappingControlRow: View {
 
     private var title: String {
         switch control.usage {
-        case 0xEA: return "Volume Up"
-        case 0xE9: return "Volume Down"
+        case 0xE9: return "Volume Up"
+        case 0xEA: return "Volume Down"
         default: return "Center Button"
         }
     }
 
     private var icon: String {
         switch control.usage {
-        case 0xEA: return "plus"
-        case 0xE9: return "minus"
+        case 0xE9: return "plus"
+        case 0xEA: return "minus"
         default: return "circle.fill"
         }
     }
@@ -793,12 +761,12 @@ private struct EarPodsIllustration: View {
 
 private struct RemoteCableProtector: View {
     var body: some View {
-        RoundedRectangle(cornerRadius: 3)
-            .fill(.white)
-            .frame(width: 14, height: 7)
+        Rectangle()
+            .fill(Color(white: 0.88))
+            .frame(width: 14, height: 10)
             .overlay {
-                RoundedRectangle(cornerRadius: 3)
-                    .stroke(.gray.opacity(0.16), lineWidth: 0.75)
+                Rectangle()
+                    .stroke(.gray.opacity(0.22), lineWidth: 0.75)
             }
             .shadow(color: .black.opacity(0.08), radius: 1, y: 1)
     }

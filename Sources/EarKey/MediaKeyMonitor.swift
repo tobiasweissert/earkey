@@ -2,17 +2,34 @@ import AppKit
 import CoreGraphics
 import IOKit.hidsystem
 
+struct MediaKeyPressTracker {
+    private var pressed = Set<HIDControl>()
+
+    mutating func keyDown(_ control: HIDControl) {
+        pressed.insert(control)
+    }
+
+    mutating func keyUp(_ control: HIDControl) -> Bool {
+        pressed.remove(control) != nil
+    }
+
+    mutating func clear() {
+        pressed.removeAll()
+    }
+}
+
 /// Receives media keys that macOS routes through the HID system rather than a
 /// per-device Consumer Control interface (common with USB-C audio adapters).
 final class MediaKeyMonitor {
     var shouldHandle: ((HIDControl) -> Bool)?
     var onInput: ((HIDControl, Bool, Bool) -> Void)?
+    var onUnsupported: ((HIDControl) -> Void)?
     var onError: ((String) -> Void)?
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
     private var wakeObserver: NSObjectProtocol?
-    private var pressed = Set<HIDControl>()
+    private var pressTracker = MediaKeyPressTracker()
     // AppKit exposes this as NSEvent.EventType.systemDefined; CoreGraphics does
     // not name it, but it is the documented Quartz event value 14.
     private static let systemDefined = CGEventType(rawValue: 14)!
@@ -67,7 +84,7 @@ final class MediaKeyMonitor {
         if let source {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
         }
-        pressed.removeAll()
+        pressTracker.clear()
         self.source = nil
         self.tap = nil
     }
@@ -86,7 +103,7 @@ final class MediaKeyMonitor {
         guard let control = Self.controls[keyType], shouldHandle?(control) == true else { return false }
 
         if state == 0x0A {
-            pressed.insert(control)
+            pressTracker.keyDown(control)
             DispatchQueue.main.async { [weak self] in
                 self?.onInput?(control, true, isRepeat)
             }
@@ -94,12 +111,15 @@ final class MediaKeyMonitor {
         }
 
         if state == 0x0B {
-            let hadDown = pressed.remove(control) != nil
+            let hadDown = pressTracker.keyUp(control)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
-                // On recent macOS versions mediaremoted can take the key-down
-                // before an app sees it. Recover the tap from the remaining up.
-                if !hadDown { self.onInput?(control, true, false) }
+                // If mediaremoted consumed key-down first, Spotify or a browser
+                // may already have acted. Never also fire EarKey's shortcut.
+                guard hadDown else {
+                    self.onUnsupported?(control)
+                    return
+                }
                 self.onInput?(control, false, false)
             }
             return true
@@ -124,8 +144,8 @@ final class MediaKeyMonitor {
     }
 
     private static let controls: [Int32: HIDControl] = [
-        NX_KEYTYPE_SOUND_UP: HIDControl(usagePage: 0x0C, usage: 0xEA),
-        NX_KEYTYPE_SOUND_DOWN: HIDControl(usagePage: 0x0C, usage: 0xE9),
+        NX_KEYTYPE_SOUND_UP: .volumeUp,
+        NX_KEYTYPE_SOUND_DOWN: .volumeDown,
         NX_KEYTYPE_PLAY: HIDControl(usagePage: 0x0C, usage: 0xCD),
         NX_KEYTYPE_NEXT: HIDControl(usagePage: 0x0C, usage: 0xB5),
         NX_KEYTYPE_PREVIOUS: HIDControl(usagePage: 0x0C, usage: 0xB6),

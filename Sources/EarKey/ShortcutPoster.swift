@@ -150,8 +150,8 @@ final class ShortcutPoster {
         0xB7: NX_KEYTYPE_PLAY,
         0xCD: NX_KEYTYPE_PLAY,
         0xE2: NX_KEYTYPE_MUTE,
-        0xE9: NX_KEYTYPE_SOUND_DOWN,
-        0xEA: NX_KEYTYPE_SOUND_UP,
+        0xE9: NX_KEYTYPE_SOUND_UP,
+        0xEA: NX_KEYTYPE_SOUND_DOWN,
     ]
 }
 
