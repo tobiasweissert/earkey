@@ -17,6 +17,7 @@ final class AppController: ObservableObject {
     @Published var analogConnectionState: AnalogConnectionState = .readyUnknown
 
     private let hid = HIDService()
+    private let usbDevices = USBDeviceMonitor()
     private let mediaKeys = MediaKeyMonitor()
     private let analogMonitor = AnalogJackMonitor()
     private let poster = ShortcutPoster()
@@ -56,6 +57,10 @@ final class AppController: ObservableObject {
         refreshPermissions()
         wireHID()
         wireMediaKeys()
+        usbDevices.onDeviceRemoved = { [weak self] device in
+            Task { @MainActor in self?.usbDeviceRemoved(device) }
+        }
+        usbDevices.start()
         analogMonitor.onStateChange = { [weak self] state in
             self?.analogConnectionChanged(state)
         }
@@ -88,12 +93,7 @@ final class AppController: ObservableObject {
     ]
 
     var isUSBHeadsetConnected: Bool {
-        connectedDevices.contains {
-            switch HeadsetKind.classify($0) {
-            case .usbEarPods, .usbHeadset: return true
-            default: return false
-            }
-        }
+        USBConnectionResolver.connectedDeviceCount(connectedDevices) > 0
     }
 
     var isAnalogHeadsetConnected: Bool {
@@ -438,6 +438,7 @@ final class AppController: ObservableObject {
     func shutdown() {
         poster.releaseAll()
         hid.stop()
+        usbDevices.stop()
         mediaKeys.stop()
         analogMonitor.stop()
     }
@@ -510,7 +511,6 @@ final class AppController: ObservableObject {
             serialNumber: nil,
             registryID: 0
         )
-        deviceAdded(device)
         received(
             LearnedInput(device: device, control: control, isPressed: isPressed),
             isRepeat: isRepeat
@@ -552,12 +552,7 @@ final class AppController: ObservableObject {
         }
         if !connectedDevices.contains(where: { $0.registryID == device.registryID }) {
             connectedDevices.append(device)
-        }
-
-        let sameFingerprint = connectedDevices.filter { $0.id == device.id }
-        if sameFingerprint.count > 1 {
-            failCapture("Multiple identical \(device.displayName) devices are connected. Disconnect one device.")
-            return
+            log("Device connected: \(device.displayName)")
         }
         updateActiveStatus()
     }
@@ -565,7 +560,27 @@ final class AppController: ObservableObject {
     private func deviceRemoved(_ device: HIDDeviceDescriptor) {
         poster.releaseAll()
         activeHolds.removeAll()
+        let previousCount = connectedDevices.count
         connectedDevices.removeAll { $0.registryID == device.registryID }
+        guard connectedDevices.count != previousCount else { return }
+        log("Device disconnected: \(device.displayName)")
+        updateActiveStatus()
+    }
+
+    private func usbDeviceRemoved(_ device: USBDeviceMonitor.Device) {
+        let removed = connectedDevices.filter { $0.locationID == device.locationID }
+        guard !removed.isEmpty else { return }
+
+        poster.releaseAll()
+        activeHolds.removeAll()
+        suppressedInputs = suppressedInputs.filter { activeControl in
+            !removed.contains { $0.registryID == activeControl.registryID }
+        }
+        connectedDevices = USBConnectionResolver.removingDevice(
+            at: device.locationID,
+            from: connectedDevices
+        )
+        log("USB removed: \(device.name)")
         updateActiveStatus()
     }
 
@@ -658,12 +673,7 @@ final class AppController: ObservableObject {
 
     private func updateActiveStatus() {
         guard case .active = status else { return }
-        let usbCount = connectedDevices.filter {
-            switch HeadsetKind.classify($0) {
-            case .usbEarPods, .usbHeadset: return true
-            default: return false
-            }
-        }.count
+        let usbCount = USBConnectionResolver.connectedDeviceCount(connectedDevices)
         let analogCount = analogConnectionState == .connected ? 1 : 0
         status = .active(usbCount + analogCount)
     }

@@ -348,6 +348,7 @@ final class HIDService {
     private static func describe(_ device: IOHIDDevice) -> HIDDeviceDescriptor {
         var registryID: UInt64 = 0
         IORegistryEntryGetRegistryEntryID(IOHIDDeviceGetService(device), &registryID)
+        let rawLocationID = integerProperty(device, kIOHIDLocationIDKey)
         return HIDDeviceDescriptor(
             vendorID: integerProperty(device, kIOHIDVendorIDKey),
             productID: integerProperty(device, kIOHIDProductIDKey),
@@ -355,6 +356,7 @@ final class HIDService {
             product: stringProperty(device, kIOHIDProductKey),
             transport: stringProperty(device, kIOHIDTransportKey),
             serialNumber: optionalStringProperty(device, kIOHIDSerialNumberKey),
+            locationID: rawLocationID == 0 ? nil : UInt64(rawLocationID),
             registryID: registryID
         )
     }

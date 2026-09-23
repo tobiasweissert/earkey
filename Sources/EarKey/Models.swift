@@ -8,6 +8,7 @@ struct HIDDeviceDescriptor: Codable, Hashable, Identifiable {
     var product: String
     var transport: String
     var serialNumber: String?
+    var locationID: UInt64? = nil
     var registryID: UInt64
 
     var id: String {
@@ -23,6 +24,15 @@ struct HIDDeviceDescriptor: Codable, Hashable, Identifiable {
         return "HID device"
     }
 
+    /// Multiple HID interfaces from one USB accessory share a location ID but
+    /// have different registry IDs. Use the location to count the accessory once.
+    var physicalConnectionID: String {
+        if let locationID, locationID != 0 {
+            return "\(vendorID):\(productID):\(locationID):\(transport)"
+        }
+        return "\(id):\(registryID)"
+    }
+
     func matches(_ other: HIDDeviceDescriptor) -> Bool {
         guard vendorID == other.vendorID,
               productID == other.productID,
@@ -35,6 +45,24 @@ struct HIDDeviceDescriptor: Codable, Hashable, Identifiable {
             return serialNumber == other.serialNumber
         }
         return true
+    }
+}
+
+enum USBConnectionResolver {
+    static func connectedDeviceCount(_ devices: [HIDDeviceDescriptor]) -> Int {
+        Set(devices.compactMap { device in
+            switch HeadsetKind.classify(device) {
+            case .usbEarPods, .usbHeadset: return device.physicalConnectionID
+            default: return nil
+            }
+        }).count
+    }
+
+    static func removingDevice(
+        at locationID: UInt64,
+        from devices: [HIDDeviceDescriptor]
+    ) -> [HIDDeviceDescriptor] {
+        devices.filter { $0.locationID != locationID }
     }
 }
 

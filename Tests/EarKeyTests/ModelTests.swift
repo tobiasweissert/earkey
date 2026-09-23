@@ -44,6 +44,61 @@ final class ModelTests: XCTestCase {
         XCTAssertFalse(first.matches(second))
     }
 
+    func testUSBConnectionCountsMultipleInterfacesAtOneLocationOnce() {
+        var firstInterface = device
+        firstInterface.locationID = 0x1100000
+        var secondInterface = firstInterface
+        secondInterface.registryID = 999
+
+        XCTAssertEqual(
+            USBConnectionResolver.connectedDeviceCount([firstInterface, secondInterface]),
+            1
+        )
+    }
+
+    func testUSBConnectionCountsDifferentPhysicalLocationsSeparately() {
+        var firstDevice = device
+        firstDevice.locationID = 0x1100000
+        var secondDevice = firstDevice
+        secondDevice.locationID = 0x1200000
+        secondDevice.registryID = 999
+
+        XCTAssertEqual(
+            USBConnectionResolver.connectedDeviceCount([firstDevice, secondDevice]),
+            2
+        )
+    }
+
+    func testGenericUSBAudioCountsAsConnected() {
+        var genericAudio = device
+        genericAudio.vendorID = 0x0BDA
+        genericAudio.productID = 0x482A
+        genericAudio.manufacturer = "Generic"
+        genericAudio.product = "USB Audio"
+        genericAudio.locationID = 0x113000
+
+        XCTAssertEqual(USBConnectionResolver.connectedDeviceCount([genericAudio]), 1)
+        XCTAssertEqual(USBConnectionResolver.connectedDeviceCount([]), 0)
+    }
+
+    func testUSBRemovalDropsOnlyInterfacesAtRemovedLocation() {
+        var firstInterface = device
+        firstInterface.locationID = 0x1100000
+        var secondInterface = firstInterface
+        secondInterface.registryID = 999
+        var otherDevice = device
+        otherDevice.locationID = 0x1200000
+        otherDevice.registryID = 1_000
+
+        XCTAssertEqual(
+            USBConnectionResolver.removingDevice(
+                at: 0x1100000,
+                from: [firstInterface, secondInterface, otherDevice]
+            ),
+            [otherDevice]
+        )
+    }
+
     func testModifierOnlyShortcutDisplay() {
         XCTAssertEqual(shortcut.displayName, "fn")
         XCTAssertFalse(shortcut.isEmpty)

@@ -704,7 +704,7 @@ private struct EarPodsIllustration: View {
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
-                Capsule()
+                Rectangle()
                     .fill(.white)
                     .frame(width: 6, height: 55)
                 RemoteCableProtector()
@@ -738,7 +738,7 @@ private struct EarPodsIllustration: View {
                     }
                     .shadow(color: .black.opacity(0.16), radius: 7, y: 4)
                 RemoteCableProtector()
-                Capsule()
+                Rectangle()
                     .fill(.white)
                     .frame(width: 6, height: 65)
             }
