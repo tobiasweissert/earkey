@@ -13,8 +13,8 @@ EarKey requests **Accessibility** only to post the keyboard shortcuts selected b
 
 ## Review steps
 
-1. Launch EarKey and choose **Allow Accessibility Access**.
-2. Enable EarKey in System Settings → Privacy & Security → Accessibility and Input Monitoring.
+1. Launch EarKey and enable **Send your shortcuts**, then **Handle headset buttons**.
+2. Enable EarKey in the corresponding System Settings → Privacy & Security pages for Accessibility and Input Monitoring.
 3. Return to EarKey and choose a starter mapping (for example, **Apple Dictation**) or record a custom shortcut.
 4. Connect one of the compatible wired headsets listed above.
 5. Press the chosen remote button and verify that the selected shortcut is sent.

@@ -1,5 +1,4 @@
 import AppKit
-import CoreGraphics
 import SwiftUI
 
 struct ShortcutRecorder: NSViewRepresentable {
@@ -42,8 +41,6 @@ final class RecorderButton: NSButton {
     private var isRecording = false
     private var accumulatedModifiers = Set<ShortcutModifier>()
     private var keyMonitor: Any?
-    private var globalKeyMonitor: Any?
-    private var eventTap: RecorderEventTap?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -59,7 +56,6 @@ final class RecorderButton: NSButton {
 
     deinit {
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
-        if let globalKeyMonitor { NSEvent.removeMonitor(globalKeyMonitor) }
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -162,38 +158,19 @@ final class RecorderButton: NSButton {
     private func installKeyMonitor() {
         removeKeyMonitor()
 
-        // Capture before NSApplication resolves Command-key equivalents (such
-        // as ⌘V) through its menus. EarKey already requires Accessibility for
-        // posting shortcuts, and this tap exists only while this button records.
-        eventTap = RecorderEventTap { [weak self] event in
-            guard let self, self.isRecording else { return }
-            self.handleKeyDown(event)
-        }
-
-        guard eventTap == nil else { return }
-
-        // Fall back to AppKit monitors if an event tap cannot be created.
+        // Keep recording within EarKey's window. Command equivalents are
+        // handled by performKeyEquivalent(_:); this monitor handles other
+        // key events before AppKit dispatches them.
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.isRecording else { return event }
             self.handleKeyDown(event)
             return nil
         }
-        // Accessory apps can briefly lose active-app status while changing their
-        // activation policy. Accessibility is already required by EarKey, so this
-        // recorder-scoped monitor keeps command chords reliable during that edge.
-        globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.isRecording else { return }
-            self.handleKeyDown(event)
-        }
     }
 
     private func removeKeyMonitor() {
-        eventTap?.stop()
-        eventTap = nil
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         keyMonitor = nil
-        if let globalKeyMonitor { NSEvent.removeMonitor(globalKeyMonitor) }
-        globalKeyMonitor = nil
     }
 
     private static func modifiers(from flags: NSEvent.ModifierFlags) -> [ShortcutModifier] {
@@ -223,71 +200,4 @@ final class RecorderButton: NSButton {
             ?? event.charactersIgnoringModifiers?.uppercased()
             ?? "Key \(event.keyCode)"
     }
-}
-
-private final class RecorderEventTap {
-    private var tap: CFMachPort?
-    private var source: CFRunLoopSource?
-    private let handler: (NSEvent) -> Void
-
-    init?(_ handler: @escaping (NSEvent) -> Void) {
-        self.handler = handler
-
-        let mask = CGEventMask(1) << CGEventType.keyDown.rawValue
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .defaultTap,
-            eventsOfInterest: mask,
-            callback: recorderEventTapCallback,
-            userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else {
-            return nil
-        }
-
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        self.tap = tap
-        self.source = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-    }
-
-    deinit {
-        stop()
-    }
-
-    func stop() {
-        guard let tap else { return }
-        CGEvent.tapEnable(tap: tap, enable: false)
-        if let source {
-            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
-        }
-        CFMachPortInvalidate(tap)
-        self.tap = nil
-        source = nil
-    }
-
-    fileprivate func receive(_ event: CGEvent) {
-        guard let event = NSEvent(cgEvent: event) else { return }
-        handler(event)
-    }
-
-    fileprivate func reenable() {
-        guard let tap else { return }
-        CGEvent.tapEnable(tap: tap, enable: true)
-    }
-}
-
-private let recorderEventTapCallback: CGEventTapCallBack = { _, type, event, userInfo in
-    guard let userInfo else { return Unmanaged.passUnretained(event) }
-    let recorder = Unmanaged<RecorderEventTap>.fromOpaque(userInfo).takeUnretainedValue()
-
-    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-        recorder.reenable()
-        return Unmanaged.passUnretained(event)
-    }
-
-    guard type == .keyDown else { return Unmanaged.passUnretained(event) }
-    recorder.receive(event)
-    return nil
 }

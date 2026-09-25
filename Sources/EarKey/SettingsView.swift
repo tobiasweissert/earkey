@@ -57,38 +57,72 @@ private struct OnboardingView: View {
     private let permissionTimer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 14) {
             ZStack {
-                Circle().fill(.green.gradient).frame(width: 92, height: 92)
+                Circle().fill(.green.gradient).frame(width: 72, height: 72)
                 RemoteBadgeIcon()
             }
             VStack(spacing: 8) {
-                Text("Welcome to EarKey").font(.largeTitle.bold())
-                Text("Use the three buttons on your wired headset remote\nto trigger any keyboard shortcut.")
+                Text("Enable headset shortcuts").font(.title.bold())
+                Text("EarKey needs two Apple system permissions for wired headset shortcuts to work reliably.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: 12) {
-                Label("Accessibility lets EarKey send your chosen shortcuts.", systemImage: "keyboard")
-                Label("Input Monitoring lets EarKey intercept configured media buttons before macOS handles them.", systemImage: "headphones")
+            VStack(alignment: .leading, spacing: 10) {
+                permissionRow(
+                    number: 1,
+                    title: "Send your shortcuts",
+                    detail: "Accessibility lets EarKey send the shortcut you choose.",
+                    isAllowed: controller.canPost,
+                    isAvailable: true,
+                    action: controller.requestAccessibilityPermission
+                )
+                permissionRow(
+                    number: 2,
+                    title: "Handle headset buttons",
+                    detail: "Input Monitoring receives media buttons before macOS does. It never captures normal typing.",
+                    isAllowed: controller.canListenForMediaKeys,
+                    isAvailable: controller.canPost,
+                    action: controller.requestInputMonitoringPermission
+                )
             }
-            .font(.callout)
-            VStack(spacing: 10) {
-                Text("Allow both permissions in System Settings.\nEarKey will continue automatically.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Button("Allow Accessibility Access") { controller.requestPermissions() }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.green)
-                    .controlSize(.large)
-                if !controller.canListenForMediaKeys {
-                    Button("Open Input Monitoring Settings") { controller.openInputMonitoringSettings() }
+            Text("Each permission opens its own System Settings page. EarKey continues automatically when both are enabled.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(28)
+        .onReceive(permissionTimer) { _ in controller.pollPermissions() }
+    }
+
+    private func permissionRow(
+        number: Int,
+        title: String,
+        detail: String,
+        isAllowed: Bool,
+        isAvailable: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: isAllowed ? "checkmark.circle.fill" : "\(number).circle.fill")
+                .foregroundStyle(isAllowed ? Color.green : Color.accentColor)
+                .font(.title3)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+                if !isAllowed && isAvailable {
+                    Button("Allow") { action() }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .padding(.top, 3)
+                } else if !isAllowed {
+                    Text("Available after step 1.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 3)
                 }
             }
         }
-        .padding(44)
-        .onReceive(permissionTimer) { _ in controller.pollPermissions() }
     }
 }
 
