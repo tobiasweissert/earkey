@@ -67,8 +67,10 @@ Store package. Submission copy, review notes, and the release checklist are in
 ## Setup
 
 1. Click the remote icon in the menu bar.
-2. Allow EarKey in Accessibility and Input Monitoring. The onboarding window checks
-   both permissions automatically.
+2. Allow EarKey in Accessibility to send the shortcuts you choose, then in Input
+   Monitoring to handle configured media buttons before macOS does. EarKey does
+   not capture normal typing. The onboarding window guides these permissions one
+   at a time and checks them automatically.
 3. Record a shortcut for any of the three buttons, then connect USB-C EarPods or
    a compatible headset to the 3.5 mm jack.
 4. Choose **Tap** for a single key press or **While Held** for push-to-talk and

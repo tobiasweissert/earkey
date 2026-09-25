@@ -148,9 +148,19 @@ final class AppController: ObservableObject {
         canListenForMediaKeys = CGPreflightListenEventAccess()
     }
 
-    func requestPermissions() {
+    func requestAccessibilityPermission() {
         _ = CGRequestPostEventAccess()
+        openPrivacySettings(pane: "Privacy_Accessibility")
+        refreshPermissionsAfterPrompt()
+    }
+
+    func requestInputMonitoringPermission() {
         _ = CGRequestListenEventAccess()
+        openPrivacySettings(pane: "Privacy_ListenEvent")
+        refreshPermissionsAfterPrompt()
+    }
+
+    private func refreshPermissionsAfterPrompt() {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             self?.refreshPermissions()
             self?.refreshCapture()
@@ -158,7 +168,11 @@ final class AppController: ObservableObject {
     }
 
     func openInputMonitoringSettings() {
-        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") else {
+        openPrivacySettings(pane: "Privacy_ListenEvent")
+    }
+
+    private func openPrivacySettings(pane: String) {
+        guard let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") else {
             return
         }
         NSWorkspace.shared.open(url)
