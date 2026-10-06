@@ -47,6 +47,9 @@ The **Build EarKey direct download** workflow produces one universal ZIP for App
 Silicon and Intel Macs (macOS 14+), a checksum, and release metadata. It never
 uploads to TestFlight or publishes automatically. Run it only after release
 approval, with a `notarized` or explicitly selected `unsigned` distribution.
+Choose an increasing build number; the latest TestFlight build is 14, so the
+first direct release defaults to 15. Do not use workflow run numbers across
+different workflows as a shared version counter.
 
 For notarized builds configure `EARKEY_DEVELOPER_ID_P12_BASE64` and
 `EARKEY_DEVELOPER_ID_P12_PASSWORD` using a Developer ID Application certificate.
