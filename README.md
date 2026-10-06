@@ -121,3 +121,15 @@ Default** continue using the mapping from **Controls**.
 swift test -Xswiftc -warnings-as-errors
 codesign --verify --deep --strict --verbose=2 build/EarKey.app
 ```
+
+### Cloud-managed Developer ID fallback
+
+`Build EarKey with cloud Developer ID signing` tries Xcode automatic
+`developer-id` export with the existing App Store Connect API key. It requires
+the key's team to permit cloud-managed Developer ID signing, plus the
+`EARKEY_APPLE_TEAM_ID` secret. It does not grant Account Holder privileges or
+bypass Apple's access rules. A successful export must prove a Developer ID
+Application signature, then pass notarization, stapling and Gatekeeper checks
+before uploading the download artifact. The workflow never publishes a release
+or changes the website. If Apple denies cloud signing, supply a Developer ID
+Application certificate and use the normal notarized workflow instead.
