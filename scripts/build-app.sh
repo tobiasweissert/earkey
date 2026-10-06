@@ -2,7 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-swift build -c release
+if [[ "${EARKEY_UNIVERSAL:-0}" == "1" ]]; then
+    swift build -c release --arch arm64 --arch x86_64
+    BINARY_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+else
+    swift build -c release
+    BINARY_DIR=".build/release"
+fi
 
 APP="build/EarKey.app"
 VERSION="${EARKEY_VERSION:-1.0.0}"
@@ -24,7 +30,7 @@ if [[ "$APP" != "build/EarKey.app" ]]; then
 fi
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-install -m 755 ".build/release/EarKey" "$APP/Contents/MacOS/EarKey"
+install -m 755 "$BINARY_DIR/EarKey" "$APP/Contents/MacOS/EarKey"
 install -m 644 "Info.plist" "$APP/Contents/Info.plist"
 install -m 644 "Assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
