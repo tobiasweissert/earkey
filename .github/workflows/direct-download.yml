@@ -69,7 +69,7 @@ jobs:
             export EARKEY_REQUIRE_SIGNING=0
           fi
           bash ./scripts/build-app.sh
-          lipo -verify_arch arm64 x86_64 build/EarKey.app/Contents/MacOS/EarKey
+          lipo build/EarKey.app/Contents/MacOS/EarKey -verify_arch arm64 x86_64
           codesign --verify --deep --strict --verbose=2 build/EarKey.app
           test ! -f build/EarKey.app/Contents/embedded.provisionprofile
       - name: Notarize and staple

@@ -12,7 +12,7 @@ if [[ "${EARKEY_UNIVERSAL:-0}" == "1" ]]; then
     BINARY_DIR=".build/direct-universal"
     mkdir -p "$BINARY_DIR"
     lipo -create "$ARM64_DIR/EarKey" "$INTEL_DIR/EarKey" -output "$BINARY_DIR/EarKey"
-    lipo -verify_arch arm64 x86_64 "$BINARY_DIR/EarKey"
+    lipo "$BINARY_DIR/EarKey" -verify_arch arm64 x86_64
 else
     swift build -c release
     BINARY_DIR=".build/release"
