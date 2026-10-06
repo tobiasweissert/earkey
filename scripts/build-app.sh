@@ -2,7 +2,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-swift build -c release
+if [[ "${EARKEY_UNIVERSAL:-0}" == "1" ]]; then
+    # Build each architecture with native SwiftPM. Multi-arch SwiftPM uses
+    # Xcode's build backend, which does not support this package configuration.
+    swift build -c release --triple arm64-apple-macosx14.0 --scratch-path .build/direct-arm64
+    swift build -c release --triple x86_64-apple-macosx14.0 --scratch-path .build/direct-x86_64
+    ARM64_DIR="$(swift build -c release --triple arm64-apple-macosx14.0 --scratch-path .build/direct-arm64 --show-bin-path)"
+    INTEL_DIR="$(swift build -c release --triple x86_64-apple-macosx14.0 --scratch-path .build/direct-x86_64 --show-bin-path)"
+    BINARY_DIR=".build/direct-universal"
+    mkdir -p "$BINARY_DIR"
+    lipo -create "$ARM64_DIR/EarKey" "$INTEL_DIR/EarKey" -output "$BINARY_DIR/EarKey"
+    lipo "$BINARY_DIR/EarKey" -verify_arch arm64 x86_64
+else
+    swift build -c release
+    BINARY_DIR=".build/release"
+fi
 
 APP="build/EarKey.app"
 VERSION="${EARKEY_VERSION:-1.0.0}"
@@ -24,7 +38,7 @@ if [[ "$APP" != "build/EarKey.app" ]]; then
 fi
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-install -m 755 ".build/release/EarKey" "$APP/Contents/MacOS/EarKey"
+install -m 755 "$BINARY_DIR/EarKey" "$APP/Contents/MacOS/EarKey"
 install -m 644 "Info.plist" "$APP/Contents/Info.plist"
 install -m 644 "Assets/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 

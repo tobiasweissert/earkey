@@ -39,7 +39,36 @@ EARKEY_BUILD_NUMBER=1 \
 ./scripts/build-app.sh
 ```
 
-A public distribution must also be notarized and stapled after signing.
+For a normal Gatekeeper-compatible distribution, notarize and staple after signing.
+
+## Free website download
+
+The **Build EarKey direct download** workflow produces one universal ZIP for Apple
+Silicon and Intel Macs (macOS 14+), a checksum, and release metadata. It never
+uploads to TestFlight or publishes automatically. Run it only after release
+approval, with a `notarized` or explicitly selected `unsigned` distribution.
+Choose an increasing build number; the latest TestFlight build is 14, so the
+first direct release defaults to 15. Do not use workflow run numbers across
+different workflows as a shared version counter.
+
+For notarized builds configure `EARKEY_DEVELOPER_ID_P12_BASE64` and
+`EARKEY_DEVELOPER_ID_P12_PASSWORD` using a Developer ID Application certificate.
+The existing App Store Connect key secrets are used by Apple's notarization
+service. Mac App Store certificates cannot replace Developer ID certificates.
+
+Unsigned builds use ad-hoc signing, not an Apple Developer ID identity. They are
+not notarized, and macOS may require the user to allow EarKey in Privacy &
+Security before it can run. Explain this on the download page; do not tell users
+to disable Gatekeeper globally.
+
+Publish the verified ZIP and checksum as assets in the public binary-only
+`tobiasweissert/earkey-downloads` repository; keep this source repository private.
+The website links straight to the public release asset. GitHub's release asset
+`download_count` supplies aggregate counts (requests, not unique users or
+completed installations) without adding app telemetry or website tracking code.
+Counts are summed across ZIP assets/versions, excluding checksum files. Run
+`python3 scripts/download-count.py` for the total and per-version breakdown.
+
 
 ## Mac App Store release
 
