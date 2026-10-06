@@ -1,0 +1,126 @@
+name: Build EarKey with cloud Developer ID signing
+'on':
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Marketing version (for example 1.0.0)
+        required: true
+        default: 1.0.0
+        type: string
+      build_number:
+        description: Monotonically increasing build number (last TestFlight build was 14)
+        required: true
+        default: '15'
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: earkey-direct-download
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      EARKEY_VERSION: ${{ inputs.version }}
+      EARKEY_BUILD_NUMBER: ${{ inputs.build_number }}
+      DISTRIBUTION: notarized
+    steps:
+    - uses: actions/checkout@v4
+    - name: Validate release version
+      run: '[[ "$EARKEY_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+
+        [[ "$EARKEY_BUILD_NUMBER" =~ ^[1-9][0-9]{0,3}$ ]] || exit 1
+
+        '
+    - name: Test
+      run: swift test -Xswiftc -warnings-as-errors
+    - name: Build universal Mac app
+      env:
+        EARKEY_UNIVERSAL: '1'
+        EARKEY_BUNDLE_IDENTIFIER: ch.tobiasweissert.earkey
+        EARKEY_SIGN_IDENTITY: '-'
+        EARKEY_REQUIRE_SIGNING: '0'
+      run: 'set -euo pipefail
+
+        bash ./scripts/build-app.sh
+
+        lipo build/EarKey.app/Contents/MacOS/EarKey -verify_arch arm64 x86_64
+
+        codesign --verify --deep --strict --verbose=2 build/EarKey.app
+
+        '
+    - name: Cloud-sign with Xcode automatic Developer ID export
+      env:
+        KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+        ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+        APPLE_TEAM_ID: ${{ secrets.EARKEY_APPLE_TEAM_ID }}
+      run: "set -euo pipefail\ntest -n \"$KEY_ID\" && test -n \"$ISSUER_ID\" && test -n \"$KEY_P8\" && test -n \"\
+        $APPLE_TEAM_ID\"\nkey_file=\"$RUNNER_TEMP/cloud-signing-key.p8\"\nprintf '%s' \"$KEY_P8\" | base64 --decode\
+        \ > \"$key_file\"\narchive=\"build/EarKey.xcarchive\"\nmkdir -p \"$archive/Products/Applications\"\nditto\
+        \ build/EarKey.app \"$archive/Products/Applications/EarKey.app\"\npython3 - <<'PYTHON'\nimport datetime,\
+        \ os, plistlib\nfrom pathlib import Path\napp = plistlib.loads(Path(\"build/EarKey.app/Contents/Info.plist\"\
+        ).read_bytes())\ninfo = {\n    \"ArchiveVersion\": 2,\n    \"CreationDate\": datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None),\n\
+        \    \"Name\": \"EarKey\",\n    \"SchemeName\": \"EarKey\",\n    \"ApplicationProperties\": {\n        \"\
+        ApplicationPath\": \"Applications/EarKey.app\",\n        \"CFBundleIdentifier\": app[\"CFBundleIdentifier\"\
+        ],\n        \"CFBundleShortVersionString\": app[\"CFBundleShortVersionString\"],\n        \"CFBundleVersion\"\
+        : app[\"CFBundleVersion\"],\n        \"SigningIdentity\": \"-\",\n        \"Team\": os.environ[\"APPLE_TEAM_ID\"\
+        ],\n    },\n}\nPath(\"build/EarKey.xcarchive/Info.plist\").write_bytes(plistlib.dumps(info))\noptions =\
+        \ {\"method\": \"developer-id\", \"destination\": \"export\",\n           \"teamID\": os.environ[\"APPLE_TEAM_ID\"\
+        ], \"signingStyle\": \"automatic\",\n           \"manageAppVersionAndBuildNumber\": False}\nPath(\"build/CloudExportOptions.plist\"\
+        ).write_bytes(plistlib.dumps(options))\nPYTHON\nxcodebuild -exportArchive -archivePath \"$archive\" -exportPath\
+        \ build/cloud-export \\\n  -exportOptionsPlist build/CloudExportOptions.plist -allowProvisioningUpdates\
+        \ \\\n  -authenticationKeyPath \"$key_file\" -authenticationKeyID \"$KEY_ID\" \\\n  -authenticationKeyIssuerID\
+        \ \"$ISSUER_ID\"\ntest -d build/cloud-export/EarKey.app\nditto build/cloud-export/EarKey.app build/EarKey.app\n\
+        codesign --verify --deep --strict --verbose=2 build/EarKey.app\ncodesign -dv --verbose=4 build/EarKey.app\
+        \ 2> \"$RUNNER_TEMP/cloud-signature.txt\"\ngrep -q 'Authority=Developer ID Application:' \"$RUNNER_TEMP/cloud-signature.txt\"\
+        \nprintf 'Developer ID cloud signature verified.\\n' >> \"$GITHUB_STEP_SUMMARY\"\n"
+    - name: Notarize and staple
+      env:
+        KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+        ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+      run: 'set -euo pipefail
+
+        test -n "$KEY_ID" && test -n "$ISSUER_ID" && test -n "$KEY_P8"
+
+        key_file="$RUNNER_TEMP/notary-key.p8"
+
+        printf ''%s'' "$KEY_P8" | base64 --decode > "$key_file"
+
+        ditto -c -k --sequesterRsrc --keepParent build/EarKey.app "$RUNNER_TEMP/EarKey-notary.zip"
+
+        xcrun notarytool submit "$RUNNER_TEMP/EarKey-notary.zip" --key "$key_file" --key-id "$KEY_ID" --issuer "$ISSUER_ID"
+        --wait --output-format json > "$RUNNER_TEMP/notarization.json"
+
+        python3 -c ''import json,os; d=json.load(open(os.environ["RUNNER_TEMP"]+"/notarization.json")); assert d["status"]
+        == "Accepted", d''
+
+        xcrun stapler staple build/EarKey.app
+
+        xcrun stapler validate build/EarKey.app
+
+        spctl --assess --type execute --verbose=2 build/EarKey.app
+
+        '
+    - name: Package download
+      run: "set -euo pipefail\nmkdir -p build/download\narchive=\"build/download/EarKey-${EARKEY_VERSION}-macOS.zip\"\
+        \nditto -c -k --sequesterRsrc --keepParent build/EarKey.app \"$archive\"\nunzip -t \"$archive\"\n(cd build/download\
+        \ && shasum -a 256 \"EarKey-${EARKEY_VERSION}-macOS.zip\" > SHA256SUMS.txt)\npython3 - <<'PYTHON'\nimport\
+        \ json, os\nfrom pathlib import Path\nPath(\"build/download/release.json\").write_text(json.dumps({\n  \
+        \  \"version\": os.environ[\"EARKEY_VERSION\"],\n    \"build\": os.environ[\"EARKEY_BUILD_NUMBER\"],\n \
+        \   \"distribution\": os.environ[\"DISTRIBUTION\"],\n    \"architectures\": [\"arm64\", \"x86_64\"],\n \
+        \   \"minimumMacOS\": \"14.0\",\n}, indent=2) + \"\\n\")\nPYTHON\nprintf 'Universal macOS download built\
+        \ (%s). Publication is a separate reviewed step.\\n' \"$DISTRIBUTION\" >> \"$GITHUB_STEP_SUMMARY\"\n"
+    - uses: actions/upload-artifact@v4
+      with:
+        name: EarKey-direct-download
+        path: build/download/
+        if-no-files-found: error
+        retention-days: 30
+    - name: Clean signing material
+      if: always()
+      run: 'rm -f "$RUNNER_TEMP/cloud-signing-key.p8" "$RUNNER_TEMP/notary-key.p8"
+
+        '
