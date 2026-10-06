@@ -3,8 +3,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ "${EARKEY_UNIVERSAL:-0}" == "1" ]]; then
-    swift build -c release --arch arm64 --arch x86_64
-    BINARY_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+    # Build each architecture with native SwiftPM. Multi-arch SwiftPM uses
+    # Xcode's build backend, which does not support this package configuration.
+    swift build -c release --triple arm64-apple-macosx14.0 --scratch-path .build/direct-arm64
+    swift build -c release --triple x86_64-apple-macosx14.0 --scratch-path .build/direct-x86_64
+    ARM64_DIR="$(swift build -c release --triple arm64-apple-macosx14.0 --scratch-path .build/direct-arm64 --show-bin-path)"
+    INTEL_DIR="$(swift build -c release --triple x86_64-apple-macosx14.0 --scratch-path .build/direct-x86_64 --show-bin-path)"
+    BINARY_DIR=".build/direct-universal"
+    mkdir -p "$BINARY_DIR"
+    lipo -create "$ARM64_DIR/EarKey" "$INTEL_DIR/EarKey" -output "$BINARY_DIR/EarKey"
+    lipo -verify_arch arm64 x86_64 "$BINARY_DIR/EarKey"
 else
     swift build -c release
     BINARY_DIR=".build/release"
