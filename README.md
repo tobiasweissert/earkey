@@ -1,135 +1,129 @@
+<div align="center">
+
+<img src="docs/images/icon.png" width="128" alt="EarKey icon">
+
 # EarKey
 
-EarKey is a focused macOS menu-bar utility for Apple USB-C EarPods and compatible
-three-button headsets connected to a Mac's 3.5 mm jack. It maps the remote's
-volume-up, center, and volume-down controls to keyboard shortcuts.
+**Turn the buttons on your wired EarPods into keyboard shortcuts.**<br>
+Push-to-talk, dictation, mute, slide clicker — one tap on the cable.
+
+[![Release](https://img.shields.io/github/v/release/tobiasweissert/earkey?display_name=tag&sort=semver)](https://github.com/tobiasweissert/earkey/releases/latest)
+[![CI](https://github.com/tobiasweissert/earkey/actions/workflows/ci.yml/badge.svg)](https://github.com/tobiasweissert/earkey/actions/workflows/ci.yml)
+[![macOS 14+](https://img.shields.io/badge/macOS-14%2B-blue)](#requirements)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+### [⬇️ Download the latest release](https://github.com/tobiasweissert/earkey/releases/latest)
+
+Universal app for Apple Silicon and Intel · macOS 14 Sonoma or newer
+
+<img src="docs/images/controls.jpg" width="720" alt="EarKey settings window mapping the three remote buttons">
+
+</div>
+
+## What it does
+
+EarKey is a small macOS menu-bar app for Apple USB-C EarPods and compatible
+three-button CTIA headsets on the 3.5 mm jack. It maps the remote's
+**volume up**, **center** and **volume down** buttons to any keyboard shortcut.
+
+- **Tap or While Held.** Fire a single key press, or hold the shortcut down for
+  as long as you hold the button (push-to-talk).
+- **Starter mappings.** Wispr Flow, Apple Dictation, Microsoft Teams, Google Meet,
+  Cursor / VS Code voice prompts and a Keynote presentation clicker.
+- **Record any shortcut.** Choose **Custom…** and press the keys you want.
+- **Per-app routing.** Give Teams its own mute shortcut while Zoom or Chrome
+  keep theirs. Overrides apply only while that app is frontmost.
+- **No double actions.** Mapped buttons are captured exclusively, so they never
+  also reach Music or YouTube. Unmapped buttons keep working as normal media controls.
+- **Private.** No accounts, no analytics, no network access. Nothing leaves your Mac.
+
+## Screenshots
+
+<table>
+  <tr>
+    <td><img src="docs/images/record-shortcut.jpg" alt="Recording a custom shortcut"></td>
+    <td><img src="docs/images/per-app.jpg" alt="Per-application shortcuts in Advanced"></td>
+  </tr>
+  <tr>
+    <td align="center">Record any shortcut</td>
+    <td align="center">Per-app shortcuts</td>
+  </tr>
+</table>
+
+## Install
+
+1. Download `EarKey-<version>-macOS.zip` from the
+   [latest release](https://github.com/tobiasweissert/earkey/releases/latest).
+2. Unzip it and drag **EarKey.app** into `/Applications`.
+3. Open EarKey and follow the onboarding. The icon appears in your menu bar.
+
+Optional: verify the download with `shasum -a 256 -c SHA256SUMS.txt`.
+
+> **If macOS says it can't verify the app** (only for unsigned builds): open
+> **System Settings → Privacy & Security** and click **Open Anyway**.
+> Notarized releases open without this step.
+
+## First run & permissions
+
+EarKey asks for two permissions, one at a time, and checks them automatically:
+
+| Permission | Why |
+| --- | --- |
+| **Accessibility** | To send the keyboard shortcuts you configure. |
+| **Input Monitoring** | To catch headset buttons that macOS exposes as media keys before it handles them. EarKey does not read your typing. |
+
+Then pick an action for each button, plug in your EarPods, and you're done.
+Changes are saved automatically.
 
 ## Requirements
 
 - macOS 14 or newer
-- Apple USB-C EarPods or an Apple-compatible CTIA three-button headset
-- Accessibility permission for posting the configured shortcuts
-- Input Monitoring permission for intercepting configured media buttons
+- Apple USB-C EarPods, or an Apple-compatible CTIA three-button headset on the 3.5 mm jack
 
-EarKey captures supported USB consumer-control interfaces exclusively so mapped
-button presses do not also reach media apps. Input Monitoring is used only for
-headset controls that macOS exposes as system media-key events; EarKey does not
-inspect normal keyboard input. If macOS handles a media-key press before EarKey can
-intercept it, EarKey reports that remote as unsupported instead of firing twice.
+If macOS handles a media-key press before EarKey can intercept it, EarKey reports
+that remote as unsupported instead of firing twice.
 
-## Build and run
+## Build from source
+
+Requires Xcode 16+ / Swift 6 toolchain. There is no Xcode project; it is a Swift package.
 
 ```bash
-./scripts/create-signing-cert.sh # first local build only
-./scripts/build-app.sh
+./scripts/create-signing-cert.sh   # once: stable local cert, so Accessibility approval survives rebuilds
+./scripts/build-app.sh             # builds build/EarKey.app
 open build/EarKey.app
+
+swift test -Xswiftc -warnings-as-errors
 ```
 
-The stable local certificate prevents Accessibility approval from becoming
-invalid after every development build. It is only for local use.
+<details>
+<summary>Release builds (maintainers)</summary>
 
-For a direct-distribution release, provide an Apple-issued Developer ID identity
-and a monotonically increasing build number:
+**Direct download (Developer ID).** Sign, notarize and staple:
 
 ```bash
 EARKEY_SIGN_IDENTITY="Developer ID Application: Example (TEAMID)" \
-EARKEY_REQUIRE_SIGNING=1 \
-EARKEY_VERSION=1.0.0 \
-EARKEY_BUILD_NUMBER=1 \
+EARKEY_REQUIRE_SIGNING=1 EARKEY_VERSION=1.0.0 EARKEY_BUILD_NUMBER=1 \
 ./scripts/build-app.sh
 ```
 
-For a normal Gatekeeper-compatible distribution, notarize and staple after signing.
+In CI, run the **Build EarKey direct download** workflow (`notarized` or
+`unsigned`). It produces a universal ZIP plus `SHA256SUMS.txt`. Tick
+`draft_release` to attach them to a draft GitHub Release `v<version>`; nothing is
+published automatically. Required secrets: `EARKEY_DEVELOPER_ID_P12_BASE64`,
+`EARKEY_DEVELOPER_ID_P12_PASSWORD`, `APP_STORE_CONNECT_KEY_ID`,
+`APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_KEY_P8`. The
+**cloud Developer ID signing** workflow is an alternative that needs an App Store
+Connect key allowed to use cloud-managed signing.
 
-## Free website download
+**Mac App Store.** See [`AppStore/`](AppStore/README.md) and
+`scripts/build-app-store-package.sh`.
 
-The **Build EarKey direct download** workflow produces one universal ZIP for Apple
-Silicon and Intel Macs (macOS 14+), a checksum, and release metadata. It never
-uploads to TestFlight or publishes automatically. Run it only after release
-approval, with a `notarized` or explicitly selected `unsigned` distribution.
-Choose an increasing build number; the latest TestFlight build is 14, so the
-first direct release defaults to 15. Do not use workflow run numbers across
-different workflows as a shared version counter.
+</details>
 
-For notarized builds configure `EARKEY_DEVELOPER_ID_P12_BASE64` and
-`EARKEY_DEVELOPER_ID_P12_PASSWORD` using a Developer ID Application certificate.
-The existing App Store Connect key secrets are used by Apple's notarization
-service. Mac App Store certificates cannot replace Developer ID certificates.
+## Contributing
 
-Unsigned builds use ad-hoc signing, not an Apple Developer ID identity. They are
-not notarized, and macOS may require the user to allow EarKey in Privacy &
-Security before it can run. Explain this on the download page; do not tell users
-to disable Gatekeeper globally.
+Issues and pull requests are welcome. Please run `swift test` before opening a PR.
 
-Publish the verified ZIP and checksum as assets in the public binary-only
-`tobiasweissert/earkey-downloads` repository; keep this source repository private.
-The website links straight to the public release asset. GitHub's release asset
-`download_count` supplies aggregate counts (requests, not unique users or
-completed installations) without adding app telemetry or website tracking code.
-Counts are summed across ZIP assets/versions, excluding checksum files. Run
-`python3 scripts/download-count.py` for the total and per-version breakdown.
+## License
 
-
-## Mac App Store release
-
-EarKey uses the Mac App Store bundle identifier `ch.tobiasweissert.earkey` and
-is sandboxed with USB device access. Before the first App Store upload, create
-that App ID in Apple Developer, enable App Sandbox and USB hardware access, and
-create a Mac App Store provisioning profile for it.
-
-Build a signed installer package with the profile and the two Apple-issued
-distribution identities:
-
-```bash
-EARKEY_APP_SIGN_IDENTITY="Apple Distribution: Tobias Weissert (TEAMID)" \
-EARKEY_INSTALLER_SIGN_IDENTITY="3rd Party Mac Developer Installer: Tobias Weissert (TEAMID)" \
-EARKEY_PROVISIONING_PROFILE="/path/to/EarKey_Mac_App_Store.provisionprofile" \
-EARKEY_VERSION=1.0.0 \
-EARKEY_BUILD_NUMBER=1 \
-./scripts/build-app-store-package.sh
-```
-
-Upload the resulting package with Transporter or Xcode. Do not notarize an App
-Store package. Submission copy, review notes, and the release checklist are in
-[`AppStore/`](AppStore/README.md).
-
-## Setup
-
-1. Click the remote icon in the menu bar.
-2. Allow EarKey in Accessibility to send the shortcuts you choose, then in Input
-   Monitoring to handle configured media buttons before macOS does. EarKey does
-   not capture normal typing. The onboarding window guides these permissions one
-   at a time and checks them automatically.
-3. Record a shortcut for any of the three buttons, then connect USB-C EarPods or
-   a compatible headset to the 3.5 mm jack.
-4. Choose **Tap** for a single key press or **While Held** for push-to-talk and
-   other press-and-hold workflows.
-
-Each remote button has an action menu with starter mappings for Wispr Flow,
-Apple Dictation, Teams, Google Meet, Cursor / VS Code voice prompts, and a
-Keynote presentation clicker. Choose **Custom…** to record any keyboard
-shortcut. Unmapped controls are re-emitted as normal media controls.
-
-For application-specific shortcuts, open **Advanced**, enable frontmost-app
-routing, and add an application. A per-application action overrides the normal
-control only while that application is frontmost; actions left on **Use
-Default** continue using the mapping from **Controls**.
-
-## Verification
-
-```bash
-swift test -Xswiftc -warnings-as-errors
-codesign --verify --deep --strict --verbose=2 build/EarKey.app
-```
-
-### Cloud-managed Developer ID fallback
-
-`Build EarKey with cloud Developer ID signing` tries Xcode automatic
-`developer-id` export with the existing App Store Connect API key. It requires
-the key's team to permit cloud-managed Developer ID signing, plus the
-`EARKEY_APPLE_TEAM_ID` secret. It does not grant Account Holder privileges or
-bypass Apple's access rules. A successful export must prove a Developer ID
-Application signature, then pass notarization, stapling and Gatekeeper checks
-before uploading the download artifact. The workflow never publishes a release
-or changes the website. If Apple denies cloud signing, supply a Developer ID
-Application certificate and use the normal notarized workflow instead.
+[MIT](LICENSE) © Tobias Weissert
