@@ -52,6 +52,14 @@ three-button CTIA headsets on the 3.5 mm jack. It maps the remote's
 
 ## Install
 
+**Homebrew**
+
+```bash
+brew install --cask tobiasweissert/tap/earkey
+```
+
+**Manual**
+
 1. Download `EarKey-<version>-macOS.zip` from the
    [latest release](https://github.com/tobiasweissert/earkey/releases/latest).
 2. Unzip it and drag **EarKey.app** into `/Applications`.
