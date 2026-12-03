@@ -1,0 +1,59 @@
+name: Update Homebrew tap
+
+"on":
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish to the tap (for example v1.0.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: earkey-homebrew-tap
+  cancel-in-progress: false
+
+jobs:
+  update-cask:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Validate tag
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Unexpected tag: $TAG"; exit 1; }
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+
+      - name: Compute SHA-256 of the released ZIP
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern "EarKey-${VERSION}-macOS.zip" --dir "$RUNNER_TEMP"
+          sha="$(sha256sum "$RUNNER_TEMP/EarKey-${VERSION}-macOS.zip" | cut -d' ' -f1)"
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+          echo "SHA256=$sha" >> "$GITHUB_ENV"
+
+      - name: Check out the tap
+        uses: actions/checkout@v4
+        with:
+          repository: tobiasweissert/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: tap
+
+      - name: Update cask and push
+        run: |
+          set -euo pipefail
+          cd tap
+          sed -i -E "s/^  version \".*\"/  version \"${VERSION}\"/; s/^  sha256 \".*\"/  sha256 \"${SHA256}\"/" Casks/earkey.rb
+          grep -q "version \"${VERSION}\"" Casks/earkey.rb
+          grep -q "sha256 \"${SHA256}\"" Casks/earkey.rb
+          if git diff --quiet; then echo "Cask already up to date"; exit 0; fi
+          git config user.name "earkey-release-bot"
+          git config user.email "noreply@github.com"
+          git commit -am "earkey ${VERSION}"
+          git push origin HEAD:main

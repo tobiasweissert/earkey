@@ -119,9 +119,12 @@ In CI, run the **Build EarKey direct download** workflow (`notarized` or
 `draft_release` to attach them to a draft GitHub Release `v<version>`; nothing is
 published automatically. Required secrets: `EARKEY_DEVELOPER_ID_P12_BASE64`,
 `EARKEY_DEVELOPER_ID_P12_PASSWORD`, `APP_STORE_CONNECT_KEY_ID`,
-`APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_KEY_P8`. The
-**cloud Developer ID signing** workflow is an alternative that needs an App Store
-Connect key allowed to use cloud-managed signing.
+`APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_KEY_P8`.
+
+When you publish the draft release, the **Update Homebrew tap** workflow bumps
+`Casks/earkey.rb` in [`tobiasweissert/homebrew-tap`](https://github.com/tobiasweissert/homebrew-tap)
+(version and SHA-256). It authenticates with the `HOMEBREW_TAP_DEPLOY_KEY` secret,
+a write-enabled deploy key on the tap repo.
 
 **Mac App Store.** See [`AppStore/`](AppStore/README.md) and
 `scripts/build-app-store-package.sh`.
