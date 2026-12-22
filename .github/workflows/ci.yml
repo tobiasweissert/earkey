@@ -2,8 +2,10 @@ name: CI
 
 on:
   pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'AppStore/**']
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'AppStore/**']
 
 permissions:
   contents: read
