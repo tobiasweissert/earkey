@@ -2,16 +2,23 @@ name: CI
 
 on:
   pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'AppStore/**']
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'AppStore/**']
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
 
 jobs:
   test:
     name: Test macOS build
     runs-on: macos-15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode
